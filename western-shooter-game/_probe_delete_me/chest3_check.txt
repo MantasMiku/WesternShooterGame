@@ -1,8 +1,0 @@
-chests: [(-57.875, 0.0, -20.5), (-49.25, 28.0, 19.75), (-150.25, 75.5, 8.5)]
-doors: [["entity_2_func_moving_obj", "entity_3_func_moving_obj"], ["entity_4_func_moving_obj"], ["entity_5_func_moving_obj"], ["entity_6_func_moving_obj"], ["entity_7_func_moving_obj"], ["entity_8_func_moving_obj"]]
-chest 0: near=0 prompt='[F]  Mystery chest   $400' paid=250
-chest 1: near=-1 prompt='' paid=400
-chest 2: near=2 prompt='[F]  Mystery chest   $700' paid=550
-door 3 (paid) moved by itself: 0.00 m, its own collision layer 0
-zombie path start->arena reaches: true
-DONE

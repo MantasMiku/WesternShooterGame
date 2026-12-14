@@ -1,5 +1,0 @@
-pause menu graphics row: true, items: 3
-High    ssao true glow true moon-shadow true lamp-shadows 8 scale 1.00 | fps 216 | frame 4.63 ms | GPU 1.39 ms | render-CPU 1.29 ms | draws 1464 | prims 1128k | objs 1661 | physics 0.76 ms | process 6.25 ms
-Medium  ssao false glow true moon-shadow true lamp-shadows 4 scale 1.00 | fps 258 | frame 3.87 ms | GPU 1.32 ms | render-CPU 1.12 ms | draws 1359 | prims 1005k | objs 1556 | physics 0.59 ms | process 7.50 ms
-Low     ssao false glow false moon-shadow false lamp-shadows 0 scale 0.75 | fps 372 | frame 2.69 ms | GPU 0.50 ms | render-CPU 0.64 ms | draws 215 | prims 88k | objs 403 | physics 0.68 ms | process 12.04 ms
-restored setting to 2

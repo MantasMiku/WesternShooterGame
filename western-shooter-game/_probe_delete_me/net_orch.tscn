@@ -1,6 +1,0 @@
-[gd_scene load_steps=2 format=3]
-
-[ext_resource type="Script" path="res://_probe_delete_me/net_orch.gd" id="1"]
-
-[node name="net_orch" type="Node"]
-script = ExtResource("1")

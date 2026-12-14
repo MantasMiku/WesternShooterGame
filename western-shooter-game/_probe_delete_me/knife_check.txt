@@ -1,4 +1,0 @@
-OUTLAW class_of=Gunslinger
-  melee: Bowie knife, thrower meta: true
-  knife: rounds 60 -> 59, brute hp 300 -> 210
-DONE

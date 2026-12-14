@@ -1,1 +1,0 @@
-bridge stairs->arena:  REACHED in 15s  (closest 1.3, zombie at (-184.1, 75.0, 12.1))
