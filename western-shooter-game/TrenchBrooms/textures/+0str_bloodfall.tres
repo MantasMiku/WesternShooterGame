@@ -1,0 +1,8 @@
+[gd_resource type="StandardMaterial3D" format=3 uid="uid://ca646qcqqfaho"]
+
+[ext_resource type="Texture2D" uid="uid://3fr1mocgxe64" path="res://TrenchBrooms/textures/+0str_bloodfall.png" id="1_um2kx"]
+
+[resource]
+albedo_texture = ExtResource("1_um2kx")
+metallic_specular = 0.0
+texture_filter = 2

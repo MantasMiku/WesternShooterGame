@@ -1,0 +1,11 @@
+[gd_resource type="StandardMaterial3D" format=3 uid="uid://dp2qrq42633cj"]
+
+[ext_resource type="Texture2D" uid="uid://bcbbqlv5mdahg" path="res://TrenchBrooms/textures/{isle_woodgrt2a.png" id="1_hx7xe"]
+
+[resource]
+transparency = 2
+alpha_scissor_threshold = 0.5
+alpha_antialiasing_mode = 0
+albedo_texture = ExtResource("1_hx7xe")
+metallic_specular = 0.0
+texture_filter = 2

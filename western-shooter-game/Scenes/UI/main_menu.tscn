@@ -245,7 +245,7 @@ theme_override_font_sizes/font_size = 15
 layout_mode = 2
 theme_override_colors/font_color = Color(0.6, 0.5, 0.4, 1)
 theme_override_font_sizes/font_size = 13
-text = "Death Match is playable - the other modes don't have rules yet."
+text = "Host a game, join by address or browse servers."
 
 [node name="ServerBrowser" parent="." instance=ExtResource("4_browser")]
 unique_name_in_owner = true

@@ -1,0 +1,14 @@
+[remap]
+
+importer="func_godot.map"
+type="Resource"
+uid="uid://bljm7vants5tt"
+path="res://.godot/imported/ZombieMode.map-683ac68004f4b043611bebe0f31c02d8.tres"
+
+[deps]
+
+source_file="res://TrenchBrooms/maps/ZombieMode.map"
+dest_files=["res://.godot/imported/ZombieMode.map-683ac68004f4b043611bebe0f31c02d8.tres"]
+
+[params]
+

@@ -70,6 +70,10 @@ func _physics_process(delta: float) -> void:
 	var from := global_position
 	var motion := velocity * delta
 	var hit := _sweep(from, motion)
+	# Teammates have a much bigger hit zone: did we pass close to one BEFORE hitting anything else?
+	var end: Vector3 = hit.position if !hit.is_empty() else from + motion
+	var ally := _ally_near_path(from, end)
+	if !ally.is_empty(): hit = ally
 	if hit.is_empty():
 		global_position = from + motion
 		_face_velocity()
@@ -101,6 +105,31 @@ func _sweep(from: Vector3, motion: Vector3) -> Dictionary:
 	var info := space.get_rest_info(q)
 	var collider: Object = instance_from_id(info.collider_id) if info.has("collider_id") else null
 	return {"collider": collider, "position": point}
+
+
+## The first teammate (alive, not the thrower) whose body comes within dart_ally_radius of
+## the path from `a` to `b`, as {collider, position}, or {} if none.
+## A body is treated as a vertical line from 0.2 m to 1.9 m above the player's feet;
+## Geometry3D finds the closest points between that line and the dart's path.
+func _ally_near_path(a: Vector3, b: Vector3) -> Dictionary:
+	var me: Node = weapon.player
+	var level := me.get_parent()
+	if level == null or !level.has_method("_players"): return {}
+	var best := {}
+	var best_t := INF
+	var seg_len := a.distance_to(b)
+	for p in level._players():
+		if p == me or p.is_dead or !me.is_teammate(p): continue
+		var feet: Vector3 = p.global_position + Vector3.UP * 0.2
+		var head: Vector3 = p.global_position + Vector3.UP * 1.9
+		var pts := Geometry3D.get_closest_points_between_segments(a, b, feet, head)
+		if pts[0].distance_to(pts[1]) > weapon.dart_ally_radius: continue
+		# Keep the teammate the dart reaches first along its path.
+		var t := a.distance_to(pts[0]) / maxf(seg_len, 0.001)
+		if t < best_t:
+			best_t = t
+			best = {"collider": p, "position": pts[0]}
+	return best
 
 
 ## Points the needle (the model's -Z) along the flight direction.

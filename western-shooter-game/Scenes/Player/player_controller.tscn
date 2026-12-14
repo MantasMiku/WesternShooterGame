@@ -3,15 +3,14 @@
 [ext_resource type="Script" uid="uid://br26utf37mlf7" path="res://Scenes/Player/player_controller.gd" id="1_k0pio"]
 [ext_resource type="PackedScene" uid="uid://cuh0qboeuaq5x" path="res://models/pump_shotgun_long.tscn" id="2_r5hck"]
 [ext_resource type="Texture2D" uid="uid://cd18rluk47tcu" path="res://Assets/Particles/PNG (Transparent)/star_06.png" id="3_kfrkp"]
-[ext_resource type="Script" path="res://Scripts/Effects/outline.gd" id="4_outline"]
+[ext_resource type="Script" uid="uid://drgrnx4mhm4dr" path="res://Scripts/Effects/outline.gd" id="4_outline"]
+[ext_resource type="Script" uid="uid://by0joj87t3hco" path="res://Scripts/Player/humanoid_model.gd" id="5_humanoid"]
 
 [sub_resource type="CapsuleShape3D" id="CapsuleShape3D_umsin"]
 resource_local_to_scene = true
 
 [sub_resource type="SphereShape3D" id="SphereShape3D_head"]
 radius = 0.3
-
-[sub_resource type="CapsuleMesh" id="CapsuleMesh_oqk7b"]
 
 [sub_resource type="Gradient" id="Gradient_kfrkp"]
 offsets = PackedFloat32Array(0, 0.17391305, 1)
@@ -201,6 +200,9 @@ properties/4/replication_mode = 2
 properties/5/path = NodePath(".:status_flags")
 properties/5/spawn = true
 properties/5/replication_mode = 2
+properties/6/path = NodePath(".:is_crouched")
+properties/6/spawn = true
+properties/6/replication_mode = 2
 
 [node name="PlayerController" type="CharacterBody3D" unique_id=1360939791]
 collision_layer = 2
@@ -214,8 +216,9 @@ shape = SubResource("CapsuleShape3D_umsin")
 unique_name_in_owner = true
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1, 0)
 
-[node name="MeshInstance3D" type="MeshInstance3D" parent="WorldModel" unique_id=1173933595]
-mesh = SubResource("CapsuleMesh_oqk7b")
+[node name="Humanoid" type="Node3D" parent="WorldModel" unique_id=1177157587]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -1, 0)
+script = ExtResource("5_humanoid")
 
 [node name="HeadOriginalPosition" type="Node3D" parent="." unique_id=1163375596]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.6000001, 0)
@@ -223,12 +226,12 @@ transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.6000001, 0)
 [node name="Head" type="Node3D" parent="HeadOriginalPosition" unique_id=946855761]
 unique_name_in_owner = true
 
-[node name="HeadHitbox" type="Area3D" parent="HeadOriginalPosition/Head"]
+[node name="HeadHitbox" type="Area3D" parent="HeadOriginalPosition/Head" unique_id=2083808084]
 collision_layer = 4
 collision_mask = 0
 monitoring = false
 
-[node name="CollisionShape3D" type="CollisionShape3D" parent="HeadOriginalPosition/Head/HeadHitbox"]
+[node name="CollisionShape3D" type="CollisionShape3D" parent="HeadOriginalPosition/Head/HeadHitbox" unique_id=1226799931]
 shape = SubResource("SphereShape3D_head")
 
 [node name="CameraSmooth" type="Node3D" parent="HeadOriginalPosition/Head" unique_id=2122617965]
@@ -270,7 +273,7 @@ playback_default_blend_time = 0.5
 [node name="MultiplayerSynchronizer" type="MultiplayerSynchronizer" parent="." unique_id=1508126956]
 replication_config = SubResource("SceneReplicationConfig_kfrkp")
 
-[node name="Outline" type="Node" parent="."]
+[node name="Outline" type="Node" parent="." unique_id=202772478]
 script = ExtResource("4_outline")
 
 [connection signal="animation_finished" from="AnimationPlayer" to="." method="_on_animation_player_animation_finished"]

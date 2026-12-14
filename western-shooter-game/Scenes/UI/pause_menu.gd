@@ -55,6 +55,9 @@ const GameSettings = preload("res://Scripts/Global/game_settings.gd")
 @onready var fullscreen: Button = %Fullscreen
 ## Toggle button for auto reload. Not in the .tscn - created in _add_auto_reload_row().
 var auto_reload: Button
+var brightness: HSlider            # built in code, see _add_brightness_row()
+var brightness_value: Label
+var graphics: OptionButton         # built in code, see _add_graphics_row()
 
 ## The local player (we switch its input off while the menu is open).
 var player: Node
@@ -93,6 +96,8 @@ func _ready() -> void:
 	volume.value = GameSettings.get_value("master_volume")
 	fullscreen.button_pressed = GameSettings.get_value("fullscreen")
 	_add_auto_reload_row()
+	_add_brightness_row()
+	_add_graphics_row()
 	_update_value_labels()
 	# bind("key") adds an extra argument to the signal call, so one function
 	# (_on_setting_changed(value, key)) can handle every setting.
@@ -101,6 +106,8 @@ func _ready() -> void:
 	volume.value_changed.connect(_on_setting_changed.bind("master_volume"))
 	fullscreen.toggled.connect(_on_setting_changed.bind("fullscreen"))
 	auto_reload.toggled.connect(_on_setting_changed.bind("auto_reload"))
+	brightness.value_changed.connect(_on_setting_changed.bind("brightness"))
+	graphics.item_selected.connect(_on_setting_changed.bind("graphics_quality"))
 
 
 ## Called by the level once your player exists.
@@ -143,6 +150,9 @@ func _unhandled_input(event: InputEvent) -> void:
 func open() -> void:
 	show()
 	_show_main()
+	# F11 may have changed fullscreen since the menu was built: show the real state.
+	fullscreen.set_pressed_no_signal(GameSettings.is_fullscreen())
+	_update_value_labels()
 	player.input_enabled = false
 	Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
 	# Give keyboard/controller focus to Resume so the menu works without a mouse too.
@@ -292,6 +302,8 @@ func _on_setting_changed(value, key: String) -> void:
 	if player and is_instance_valid(player):
 		GameSettings.apply_to_player(player)
 	GameSettings.apply_global()
+	GameSettings.apply_brightness()
+	GameSettings.apply_graphics()
 	_update_value_labels()
 
 
@@ -303,10 +315,45 @@ func _update_value_labels() -> void:
 	%VolumeValue.text = "%d%%" % volume.value
 	fullscreen.text = "On" if fullscreen.button_pressed else "Off"
 	auto_reload.text = "On" if auto_reload.button_pressed else "Off"
+	brightness_value.text = "%d%%" % roundi(brightness.value * 100.0)
 
 
 ## Options row: Auto reload  [On/Off]
 ## Adds the row from code to the same GridContainer as Fullscreen.
+## Adds the "Brightness" slider row (built in code like the auto reload row).
+func _add_brightness_row() -> void:
+	var grid := fullscreen.get_parent()
+	var label := Label.new()
+	label.text = "Brightness"
+	label.tooltip_text = "Makes dark places easier to see. 100% is how the map was made."
+	label.mouse_filter = Control.MOUSE_FILTER_PASS
+	brightness = HSlider.new()
+	brightness.min_value = 0.5
+	brightness.max_value = 2.0
+	brightness.step = 0.05
+	brightness.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	brightness.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	brightness.value = GameSettings.get_value("brightness")
+	brightness_value = Label.new()
+	brightness_value.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	for n in [label, brightness, brightness_value]: grid.add_child(n)
+
+
+## Adds the "Graphics" row: Low / Medium / High (see GameSettings.apply_graphics()).
+func _add_graphics_row() -> void:
+	var grid := fullscreen.get_parent()
+	var label := Label.new()
+	label.text = "Graphics"
+	label.tooltip_text = "Lower it if the game stutters. Low: no lamp shadows, softer image.\nHigh is how the map was made."
+	label.mouse_filter = Control.MOUSE_FILTER_PASS
+	graphics = OptionButton.new()
+	for i in GameSettings.QUALITY_NAMES.size(): graphics.add_item(GameSettings.QUALITY_NAMES[i], i)
+	graphics.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	graphics.custom_minimum_size = Vector2(maxf(fullscreen.custom_minimum_size.x, 110.0), 0)
+	graphics.select(clampi(int(GameSettings.get_value("graphics_quality")), 0, 2))
+	for n in [label, graphics, Control.new()]: grid.add_child(n)
+
+
 func _add_auto_reload_row() -> void:
 	var grid := fullscreen.get_parent()
 	var label := Label.new()

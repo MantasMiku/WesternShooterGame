@@ -37,7 +37,7 @@ script = ExtResource("3_wm")
 
 [node name="Shotgun" type="Node" parent="WeaponManager" index="0" unique_id=39801721 node_paths=PackedStringArray("muzzle_flash", "viewmodel")]
 script = ExtResource("4_hitscan")
-reload_time = 1.8
+reload_time = 1.5
 min_damage_multiplier = 0.35
 falloff_end = 25.0
 spread_degrees = 4.0

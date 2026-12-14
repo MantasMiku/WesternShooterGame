@@ -1,0 +1,26 @@
+[gd_resource type="Resource" script_class="FuncGodotFGDSolidClass" format=3 uid="uid://bb1smfsq5jm4k"]
+
+[ext_resource type="Script" uid="uid://5cow84q03m6a" path="res://addons/func_godot/src/fgd/func_godot_fgd_solid_class.gd" id="1_xaxj2"]
+[ext_resource type="Script" uid="uid://bnue2cy730djb" path="res://Scripts/World/team_door.gd" id="2_door"]
+
+[resource]
+script = ExtResource("1_xaxj2")
+script_class = ExtResource("2_door")
+classname = "func_moving_obj"
+description = "Team door: slides open sideways when a player of its team comes near."
+class_properties = Dictionary[String, Variant]({
+"move_direction": Vector3(0, 0, 0),
+"move_distance": 0.0,
+"move_time": 0.0,
+"team": -1,
+"trigger_range": 3.0
+})
+class_property_descriptions = Dictionary[String, Variant]({
+"move_direction": "Slide direction in Godot axes, e.g. 1 0 0. 0 0 0 = automatic (sideways, away from the middle of the doorway).",
+"move_distance": "How far it slides, in metres. 0 = automatic (the panel's width).",
+"move_time": "Seconds to open or close. 0 = 0.45.",
+"team": "Who can open it: -1 = team with the nearest spawn points, 0 = Red, 1 = Blue.",
+"trigger_range": "How close (metres, from the middle of the doorway) a teammate must be to open it."
+})
+node_class = "AnimatableBody3D"
+metadata/_custom_type_script = "uid://5cow84q03m6a"

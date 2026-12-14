@@ -2,9 +2,12 @@
 
 [ext_resource type="Resource" uid="uid://crgpdahjaj" path="res://addons/func_godot/fgd/func_godot_fgd.tres" id="1_cipuy"]
 [ext_resource type="Script" uid="uid://drlmgulwbjwqu" path="res://addons/func_godot/src/fgd/func_godot_fgd_file.gd" id="1_pa4y0"]
+[ext_resource type="Resource" uid="uid://bb1smfsq5jm4k" path="res://TrenchBrooms/fgd/solid/moving_object.tres" id="2_1pjfq"]
+[ext_resource type="Resource" uid="uid://b5arh0y6w70op" path="res://TrenchBrooms/fgd/solid/chest.tres" id="3_rn3qr"]
 
 [resource]
 script = ExtResource("1_pa4y0")
 fgd_name = "WesterShooterGD"
 base_fgd_files = Array[Resource]([ExtResource("1_cipuy")])
+entity_definitions = Array[Resource]([ExtResource("2_1pjfq"), ExtResource("3_rn3qr")])
 metadata/_custom_type_script = "uid://drlmgulwbjwqu"

@@ -69,7 +69,12 @@ static func apply_damage(source: Node3D, pos: Vector3, s: Dictionary) -> void:
 		var t := clampf(dist / r, 0.0, 1.0)
 		var dmg: float = lerpf(s.get("max_damage", 90), s.get("min_damage", 25), t)
 		# Your own blast hurts you less; enemies get the thrower's damage buffs.
+		var crit := false
 		if is_self: dmg *= s.get("self_damage_scale", 0.4)
+		elif source.has_method("outgoing_damage"):
+			var od: Array = source.outgoing_damage(dmg)   # buffs + critical hits
+			dmg = od[0]
+			crit = od[1]
 		else: dmg *= source.damage_multiplier
 		var amount := roundi(dmg)
 
@@ -88,7 +93,7 @@ static func apply_damage(source: Node3D, pos: Vector3, s: Dictionary) -> void:
 		if amount > 0:
 			body.receive_damage.rpc_id(auth, amount, source.combat_id, str(s.get("weapon", "Explosion")))
 			# Hitmarker / damage number for the attacker (not for hurting yourself).
-			if !is_self: source.report_damage_dealt(amount, chest)
+			if !is_self: source.report_damage_dealt(amount, chest, false, crit)
 
 
 ## True if nothing in the world (walls, floor) is between points a and b.

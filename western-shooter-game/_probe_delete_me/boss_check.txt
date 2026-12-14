@@ -1,0 +1,4 @@
+pickups in the level: 21
+Upper3 dead end: boss brute scale 1.82 body r 0.45 h 2.00, hit body true  REACHED player in 4s
+SideRoom pocket: boss brute scale 1.82 body r 0.45 h 2.00, hit body true  REACHED player in 8s
+DONE

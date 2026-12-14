@@ -1,0 +1,216 @@
+{
+ "exe": "C:/Program Files/Godot/Godot.exe",
+ "finished": 1796159234.433,
+ "master_url": "http://100.116.3.49:8910",
+ "notes": [],
+ "ping": [
+  {
+   "master_status": "",
+   "servers": [],
+   "t": 1796158769.769
+  },
+  {
+   "master_status": "",
+   "servers": [],
+   "t": 1796158773.275
+  },
+  {
+   "master_status": "",
+   "servers": [],
+   "t": 1796158776.781
+  },
+  {
+   "master_status": "",
+   "servers": [],
+   "t": 1796158780.286
+  },
+  {
+   "master_status": "",
+   "servers": [],
+   "t": 1796158783.791
+  },
+  {
+   "master_status": "",
+   "servers": [],
+   "t": 1796158787.297
+  }
+ ],
+ "sessions": [
+  {
+   "bots": 7,
+   "client_started": 1796158795.309,
+   "ended": 1796158820.303,
+   "host_started": 1796158787.304,
+   "migration": "",
+   "mode": "team_vs_team",
+   "name": "tvt_direct",
+   "port": 9991,
+   "relay": null
+  },
+  {
+   "bots": 0,
+   "client_started": 1796158830.815,
+   "ended": 1796158860.807,
+   "host_started": 1796158822.814,
+   "migration": "",
+   "mode": "wave_survival",
+   "name": "ws_direct",
+   "port": 9992,
+   "relay": null
+  },
+  {
+   "bots": 7,
+   "client_started": 1796158871.318,
+   "ended": 1796158891.312,
+   "host_started": 1796158863.321,
+   "migration": "",
+   "mode": "team_vs_team",
+   "name": "tvt_d25",
+   "port": 9993,
+   "relay": {
+    "delay_ms": 25,
+    "loss": 0.0
+   },
+   "relay_stats": {
+    "c2s": 3461,
+    "dropped_c2s": 0,
+    "dropped_s2c": 0,
+    "s2c": 4096
+   }
+  },
+  {
+   "bots": 7,
+   "client_started": 1796158901.829,
+   "ended": 1796158921.822,
+   "host_started": 1796158893.826,
+   "migration": "",
+   "mode": "team_vs_team",
+   "name": "tvt_d50_l1",
+   "port": 9994,
+   "relay": {
+    "delay_ms": 50,
+    "loss": 0.01
+   },
+   "relay_stats": {
+    "c2s": 3296,
+    "dropped_c2s": 35,
+    "dropped_s2c": 41,
+    "s2c": 4326
+   }
+  },
+  {
+   "bots": 7,
+   "client_started": 1796158932.34,
+   "ended": 1796158952.339,
+   "host_started": 1796158924.333,
+   "migration": "",
+   "mode": "team_vs_team",
+   "name": "tvt_d100_l2",
+   "port": 9995,
+   "relay": {
+    "delay_ms": 100,
+    "loss": 0.02
+   },
+   "relay_stats": {
+    "c2s": 3187,
+    "dropped_c2s": 67,
+    "dropped_s2c": 84,
+    "s2c": 4236
+   }
+  },
+  {
+   "bots": 7,
+   "client_started": 1796158962.857,
+   "ended": 1796158982.848,
+   "host_started": 1796158954.85,
+   "migration": "",
+   "mode": "team_vs_team",
+   "name": "tvt_d150_l5",
+   "port": 9996,
+   "relay": {
+    "delay_ms": 150,
+    "jitter_ms": 10,
+    "loss": 0.05
+   },
+   "relay_stats": {
+    "c2s": 3402,
+    "dropped_c2s": 152,
+    "dropped_s2c": 236,
+    "s2c": 4273
+   }
+  },
+  {
+   "bots": 3,
+   "client_started": 1796158993.366,
+   "ended": 1796159024.365,
+   "host_started": 1796158985.361,
+   "migration": "quit",
+   "mode": "team_vs_team",
+   "name": "mig_quit_0",
+   "port": 9997,
+   "relay": null,
+   "trigger_at": 1796159008.36
+  },
+  {
+   "bots": 3,
+   "client_started": 1796159034.884,
+   "ended": 1796159065.887,
+   "host_started": 1796159026.876,
+   "migration": "quit",
+   "mode": "team_vs_team",
+   "name": "mig_quit_1",
+   "port": 9998,
+   "relay": null,
+   "trigger_at": 1796159049.876
+  },
+  {
+   "bots": 3,
+   "client_started": 1796159076.403,
+   "ended": 1796159107.398,
+   "host_started": 1796159068.401,
+   "migration": "quit",
+   "mode": "team_vs_team",
+   "name": "mig_quit_2",
+   "port": 9999,
+   "relay": null,
+   "trigger_at": 1796159091.397
+  },
+  {
+   "bots": 3,
+   "client_started": 1796159117.915,
+   "ended": 1796159148.907,
+   "host_started": 1796159109.911,
+   "migration": "kill",
+   "mode": "team_vs_team",
+   "name": "mig_kill_0",
+   "port": 10001,
+   "relay": null,
+   "trigger_at": 1796159132.907
+  },
+  {
+   "bots": 3,
+   "client_started": 1796159159.425,
+   "ended": 1796159190.417,
+   "host_started": 1796159151.422,
+   "migration": "kill",
+   "mode": "team_vs_team",
+   "name": "mig_kill_1",
+   "port": 10002,
+   "relay": null,
+   "trigger_at": 1796159174.418
+  },
+  {
+   "bots": 3,
+   "client_started": 1796159200.935,
+   "ended": 1796159231.927,
+   "host_started": 1796159192.931,
+   "migration": "kill",
+   "mode": "team_vs_team",
+   "name": "mig_kill_2",
+   "port": 10003,
+   "relay": null,
+   "trigger_at": 1796159215.929
+  }
+ ],
+ "started": 1796158766.091
+}

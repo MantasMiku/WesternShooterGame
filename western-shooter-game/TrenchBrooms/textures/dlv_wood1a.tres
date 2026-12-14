@@ -1,0 +1,8 @@
+[gd_resource type="StandardMaterial3D" format=3 uid="uid://c40h4xt02hq7n"]
+
+[ext_resource type="Texture2D" uid="uid://ctb3hfan2c1y5" path="res://TrenchBrooms/textures/dlv_wood1a.png" id="1_k6son"]
+
+[resource]
+albedo_texture = ExtResource("1_k6son")
+metallic_specular = 0.0
+texture_filter = 2

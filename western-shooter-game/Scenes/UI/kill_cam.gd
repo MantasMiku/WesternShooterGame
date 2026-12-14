@@ -83,6 +83,8 @@ func _on_died(killer_id: int) -> void:
 	_cam.fov = _base_fov
 	# Copy the player's camera exactly, so the switch is invisible to the player.
 	_cam.global_transform = player.camera.global_transform
+	# Same layers as the player's camera (skips other players' first-person guns).
+	_cam.cull_mask = player.camera.cull_mask
 	# Only one camera per viewport can be "current"; making ours current switches the view to it.
 	_cam.current = true
 	_t = 0.0

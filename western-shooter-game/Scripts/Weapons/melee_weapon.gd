@@ -33,6 +33,12 @@ enum Swing { STAB, CHOP }
 ## One swing (owner's peer only): play the animation everywhere, find a target, and
 ## heal it (teammate) or damage it (enemy). Missing is fine - the swing still plays.
 func _fire() -> void:
+	# Wave Survival, Outlaw's Knife Throwing (wave_abilities.gd puts this on the player): the
+	# knife is thrown instead of stabbing. Returns false when there's no ammo for it.
+	var thrower = player.get_meta("knife_thrower", null)
+	if thrower is Callable and (thrower as Callable).is_valid():
+		if thrower.call(): manager.broadcast_attack_visual(self)
+		return
 	manager.broadcast_attack_visual(self)
 
 	var target = _find_target()
@@ -44,9 +50,10 @@ func _fire() -> void:
 		target.receive_heal.rpc_id(target.get_multiplayer_authority(), heal_amount)
 		player.report_damage_dealt(heal_amount, hit_point, true)
 	else:
-		var dmg := roundi(damage * player.damage_multiplier)
+		var od: Array = player.outgoing_damage(damage)   # buffs + critical hits
+		var dmg: int = od[0]
 		target.receive_damage.rpc_id(target.get_multiplayer_authority(), dmg, player.combat_id, weapon_name)
-		player.report_damage_dealt(dmg, hit_point)
+		player.report_damage_dealt(dmg, hit_point, false, od[1])
 
 
 ## Can this weapon do anything to `body`? Never yourself; teammates only if it heals,
@@ -85,6 +92,7 @@ func _find_target() -> Node:
 	var min_dot := cos(deg_to_rad(aim_cone_degrees))
 	for r in results:
 		var body = r.collider
+		if body and body.has_meta("damage_owner"): body = body.get_meta("damage_owner")   # big zombie's hit body
 		if !_can_affect(body): continue
 		# Aim at the middle of the body (1 m above the feet), not at the feet.
 		var aim_point: Vector3 = body.global_position + Vector3.UP * 1.0

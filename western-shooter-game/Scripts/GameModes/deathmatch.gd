@@ -49,25 +49,24 @@ const STREAK_BONUS := 50
 const LOSING_STREAK_DEATHS := 3
 ## What a victim on a losing streak is worth (less, so nobody farms a struggling player).
 const LOSING_STREAK_POINTS := 50
+## Points for an assist: you hurt someone in the 10 s before somebody else killed them.
+const ASSIST_POINTS := 25
 
 ## Scoreboard / banners / kill feed UI script. Only created on peers that have a screen.
 const HUD_SCRIPT := preload("res://Scenes/UI/deathmatch_hud.gd")
-## Which scene to spawn for each pickup kind.
-const PICKUP_SCENES := {
-	"health": preload("res://Scenes/Pickups/health_pickup.tscn"),
-	"ammo": preload("res://Scenes/Pickups/ammo_pickup.tscn"),
-}
+## Picks the pickup scene from the marker name (medkit, pills, big/small ammo).
+const PickupCatalog = preload("res://Scenes/Pickups/pickup_catalog.gd")
 ## Fallback pickup spots, used only if the level has no "PickupSpots" node. Normally the spots
 ## come from the Marker3D children of the level's PickupSpots node (names starting with
 ## "Health" or "Ammo"), so you can move them in the editor when the map changes.
 const DEFAULT_PICKUP_SPOTS := [
-	["health", Vector3(5, 0.5, 0)],
-	["health", Vector3(-18, 0.5, 20)],
-	["health", Vector3(28, 0.5, -20)],
-	["ammo", Vector3(-18, 0.5, -20)],
-	["ammo", Vector3(28, 0.5, 20)],
-	["ammo", Vector3(5, 0.5, -25)],
-	["ammo", Vector3(5, 0.5, 25)],
+	["medkit", Vector3(5, 0.5, 0)],
+	["pills", Vector3(-18, 0.5, 20)],
+	["pills", Vector3(28, 0.5, -20)],
+	["ammo_large", Vector3(-18, 0.5, -20)],
+	["ammo_small", Vector3(28, 0.5, 20)],
+	["ammo_small", Vector3(5, 0.5, -25)],
+	["ammo_large", Vector3(5, 0.5, 25)],
 ]
 
 var level: Node                 ## Set by the level before adding this node.
@@ -87,6 +86,7 @@ var local_player: Node
 var _spots: Array = []          # [kind, position] - same order on every peer
 var _event_left := EVENT_INTERVAL   # countdown to the next Underdog Boost (server)
 var _sync_left := 0.0               # countdown to the next once-per-second state sync (server)
+var _stats_dirty := false           # damage changed since the last scoreboard sync (server)
 
 
 ## Runs on every peer: spawns the pickups and (if this peer has a screen) the HUD.
@@ -95,7 +95,7 @@ func _ready() -> void:
 	# Pickups are named Pickup0, Pickup1, ... in the same order on every peer, so the same name
 	# means the same pickup everywhere - that's how the pickups' own RPCs find each other.
 	for i in _spots.size():
-		var pickup: Node3D = PICKUP_SCENES[_spots[i][0]].instantiate()
+		var pickup: Node3D = PickupCatalog.scene_for(_spots[i][0]).instantiate()
 		pickup.name = "Pickup%d" % i
 		pickup.position = _spots[i][1]
 		add_child(pickup)
@@ -115,12 +115,8 @@ func _ready() -> void:
 func _read_pickup_spots() -> Array:
 	var holder: Node = level.get_node_or_null("PickupSpots")
 	if holder == null: return DEFAULT_PICKUP_SPOTS
-	var out := []
-	for m in holder.get_children():
-		if !(m is Node3D): continue
-		var n := str(m.name).to_lower()
-		if n.begins_with("health"): out.append(["health", m.global_position])
-		elif n.begins_with("ammo"): out.append(["ammo", m.global_position])
+	# The cigarette event is a team mode thing, so cigarette markers are ignored here.
+	var out := PickupCatalog.read_spots(holder).filter(func(e): return e[0] != "cigarettes")
 	return out if !out.is_empty() else DEFAULT_PICKUP_SPOTS
 
 
@@ -138,7 +134,8 @@ func bind_local_player(p: Node) -> void:
 ## (peer 1 is always the server).
 func _on_local_player_died(killer_id: int) -> void:
 	hud.show_death(stats[killer_id].name if stats.has(killer_id) else "", local_player.died_from_fall)
-	report_death.rpc_id(1, killer_id)
+	# Also send who helped (hurt us in the last 10 s) - they get assists.
+	report_death.rpc_id(1, killer_id, local_player.get_assisters(killer_id))
 
 
 # --- Server: players ----------------------------------------------------------------------
@@ -153,7 +150,14 @@ func register_player(id: int, player_name: String, class_name_text: String) -> v
 		stats[id]["class"] = class_name_text
 		_sync_stats.rpc(stats)
 		return
-	stats[id] = {"name": player_name, "class": class_name_text, "kills": 0, "deaths": 0, "streak": 0, "death_streak": 0, "points": 0}
+	# Back after a host migration? Then they get their old line (kills, points...) back.
+	var restored = level.take_migrated_stats(id) if level.has_method("take_migrated_stats") else null
+	if restored is Dictionary:
+		stats[id] = restored
+		stats[id].name = player_name
+		stats[id]["class"] = class_name_text
+	else:
+		stats[id] = {"name": player_name, "class": class_name_text, "kills": 0, "deaths": 0, "assists": 0, "damage": 0, "streak": 0, "death_streak": 0, "points": 0}
 	_sync_stats.rpc(stats)
 	_sync_state.rpc(phase, time_left)
 	# A late joiner's pickups all start "available"; tell them which ones are currently taken.
@@ -168,6 +172,19 @@ func unregister_player(id: int) -> void:
 	if !multiplayer.is_server(): return
 	stats.erase(id)
 	_sync_stats.rpc(stats)
+
+
+## Host migration: the match state a new host needs (the scoreboard is copied by the level).
+func migration_state() -> Dictionary:
+	return {"phase": phase, "time_left": time_left, "event_left": _event_left, "winner": winner}
+
+
+## Host migration: the new host carries on from the old host's state.
+func restore_migration(d: Dictionary) -> void:
+	phase = str(d.get("phase", phase))
+	time_left = float(d.get("time_left", time_left))
+	_event_left = float(d.get("event_left", EVENT_INTERVAL))
+	winner = str(d.get("winner", ""))
 
 
 ## How many points killing this player gives right now.
@@ -219,6 +236,9 @@ func _process(delta: float) -> void:
 	if _sync_left <= 0.0:
 		_sync_left = 1.0
 		_sync_state.rpc(phase, maxf(time_left, 0.0))
+		if _stats_dirty:   # damage numbers changed: send the scoreboard (once a second at most)
+			_stats_dirty = false
+			_sync_stats.rpc(stats)
 
 
 ## Warm-up: everyone can move and shoot, nothing is scored; then the match starts fresh.
@@ -243,7 +263,7 @@ func _countdown_started(seconds: float) -> void:
 ## Server: reset every score to zero, start the 5 minute timer and respawn everyone.
 func _start_match() -> void:
 	for s in stats.values():
-		for k in ["kills", "deaths", "streak", "death_streak", "points"]: s[k] = 0
+		for k in ["kills", "deaths", "assists", "damage", "streak", "death_streak", "points"]: s[k] = 0
 	phase = "playing"
 	time_left = MATCH_SECONDS
 	_event_left = EVENT_INTERVAL
@@ -278,19 +298,28 @@ func _end_match() -> void:
 ## The victim is taken from the RPC sender, not from a parameter, so a client can only ever
 ## report its OWN death - it can't claim someone else died.
 @rpc("any_peer", "call_local", "reliable")
-func report_death(killer_id: int) -> void:
+func report_death(killer_id: int, assisters: Array = []) -> void:
 	if !multiplayer.is_server(): return
 	var victim := multiplayer.get_remote_sender_id()
 	# Sender id 0 means the call came from this same machine (the host's own player died).
 	if victim == 0: victim = multiplayer.get_unique_id()
-	process_death(victim, killer_id)
+	process_death(victim, killer_id, assisters)
+
+
+## Victim's peer -> server: `attacker_id` just took `amount` health off someone (scoreboard damage).
+## Only counted during a match. The scoreboard is re-sent at most once a second (see _process).
+@rpc("any_peer", "call_local", "reliable")
+func report_damage(attacker_id: int, amount: int) -> void:
+	if !multiplayer.is_server() or phase != "playing" or !stats.has(attacker_id) or amount <= 0: return
+	stats[attacker_id].damage += amount
+	_stats_dirty = true
 
 
 ## Scoring for one death (server). Public so tests / future modes can reuse it.
 ## Victim: +1 death, kill streak reset, losing streak +1. Killer: +1 kill, streak +1, losing
 ## streak reset, and gets the victim's worth. Suicides / falls (killer == victim or unknown)
 ## only count against the victim.
-func process_death(victim: int, killer_id: int) -> void:
+func process_death(victim: int, killer_id: int, assisters: Array = []) -> void:
 	if phase != "playing" or !stats.has(victim): return
 	var v: Dictionary = stats[victim]
 	var value := worth(v)          # value is decided BEFORE the victim's streak resets
@@ -307,8 +336,17 @@ func process_death(victim: int, killer_id: int) -> void:
 		k.points += value
 		points = value
 		killer_name = k.name
+	# Assists: everyone else who hurt the victim recently.
+	var assist_names := PackedStringArray()
+	var assist_ids := []
+	for a in assisters:
+		if a == victim or a == killer_id or !stats.has(a): continue
+		stats[a].assists += 1
+		stats[a].points += ASSIST_POINTS
+		assist_names.append(stats[a].name)
+		assist_ids.append(a)
 	_sync_stats.rpc(stats)
-	_kill_feed.rpc(killer_name, v.name, points, killer_id, victim)
+	_kill_feed.rpc(killer_name, v.name, points, killer_id, victim, " + ".join(assist_names), assist_ids)
 
 
 ## Event: the bottom 3 (never the leader) get a short boost.
@@ -370,8 +408,8 @@ func _match_ended(winner_name: String) -> void:
 
 ## Add a line to the kill feed (killer_name is "" for suicides / falls).
 @rpc("authority", "call_local", "reliable")
-func _kill_feed(killer_name: String, victim_name: String, points: int, killer_id: int, victim_id: int) -> void:
-	if hud: hud.add_kill(killer_name, victim_name, points, killer_id, victim_id)
+func _kill_feed(killer_name: String, victim_name: String, points: int, killer_id: int, victim_id: int, assist_names := "", assist_ids: Array = []) -> void:
+	if hud: hud.add_kill(killer_name, victim_name, points, killer_id, victim_id, assist_names, assist_ids)
 
 
 ## Show a big announcement banner (used by events like Underdog Boost).

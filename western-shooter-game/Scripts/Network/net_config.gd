@@ -17,7 +17,7 @@ extends RefCounted
 ##
 ## Everything here is static/constant, so all of those scripts agree on the same numbers.
 
-const PROTOCOL_VERSION := 1             ## Bump when servers and clients stop being compatible.
+const PROTOCOL_VERSION := 2             ## Bump when servers and clients stop being compatible. (2: host migration)
 ## Port a game server uses if none is given (ENet, UDP).
 const DEFAULT_GAME_PORT := 9999
 ## LAN discovery asks every port in this range, so keep game servers inside it.
@@ -34,7 +34,7 @@ const QUERY_MAGIC := "WSQ1"
 const DEFAULT_MASTER_PORT := 8910
 ## Change this to your Ubuntu server's address (or a dynamic DNS name), e.g. "http://taco.duckdns.org:8910".
 ## Players can also change it in the server browser; that choice is saved per PC.
-const DEFAULT_MASTER_URL := "http://127.0.0.1:8910"
+const DEFAULT_MASTER_URL := "http://100.116.3.49:8910"
 
 ## Where the player's chosen master server address is saved (separate from settings.cfg).
 const SETTINGS_PATH := "user://network.cfg"

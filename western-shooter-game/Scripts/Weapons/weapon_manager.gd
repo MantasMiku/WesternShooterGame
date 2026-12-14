@@ -17,6 +17,9 @@ extends Node
 ## Emitted (on every peer) after switching weapons. The HUD uses it to show the new weapon.
 signal weapon_changed(weapon: Node)
 signal weapon_status_changed(weapon: Node)   ## Current weapon's HUD info changed (ammo etc).
+## Emitted on every peer when a weapon plays its attack (kind 0) or reload (kind 1) visual.
+## The third-person body (humanoid_model.gd) uses it for recoil, swings and reload poses.
+signal visual_played(weapon: Node, kind: int)
 
 ## Number keys 1-9, so at most 9 weapons get a key.
 const MAX_SLOTS := 9
@@ -166,8 +169,14 @@ func _sync_equip(index: int) -> void:
 @rpc("authority", "call_local", "unreliable_ordered")
 func _sync_visual(index: int, kind: int) -> void:
 	if index < 0 or index >= weapons.size(): return
-	if kind == 0: weapons[index].play_attack_visual()
-	else: weapons[index].play_reload_visual()
+	var w = weapons[index]
+	if kind == 0:
+		w.play_attack_visual()
+		w.play_sound(w.fire_sound)
+	else:
+		w.play_reload_visual()
+		w.play_sound(w.reload_sound)
+	visual_played.emit(w, kind)
 
 
 ## Does the actual switch on this peer: put the old weapon away, take the new one out,

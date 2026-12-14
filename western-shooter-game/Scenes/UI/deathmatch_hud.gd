@@ -248,7 +248,7 @@ func _build() -> void:
 	# grow BOTH ways keeps it centred as rows are added.
 	_board = PanelContainer.new()
 	_board.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
-	_board.custom_minimum_size = Vector2(620, 0)   # height follows the number of players
+	_board.custom_minimum_size = Vector2(760, 0)   # height follows the number of players
 	_board.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	_board.grow_vertical = Control.GROW_DIRECTION_BOTH
 	_board.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -263,7 +263,7 @@ func _build() -> void:
 	bbox.add_child(_board_sub)
 	# A GridContainer places children left-to-right and wraps every 7, which makes a table.
 	_board_grid = GridContainer.new()
-	_board_grid.columns = 7
+	_board_grid.columns = 9
 	_board_grid.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	_board_grid.add_theme_constant_override("h_separation", 22)
 	_board_grid.add_theme_constant_override("v_separation", 6)
@@ -297,20 +297,25 @@ func show_banner(title: String, text: String) -> void:
 
 ## Adds a line to the kill feed. Called (through an RPC in deathmatch.gd) on every player.
 ## Your own kills are gold (and show the points popup); your deaths are red.
-func add_kill(killer_name: String, victim_name: String, points: int, killer_id: int, victim_id: int) -> void:
+func add_kill(killer_name: String, victim_name: String, points: int, killer_id: int, victim_id: int, assist_names := "", assist_ids: Array = []) -> void:
 	# Our own peer id, to know if we were the killer or the victim.
-	var my_id := multiplayer.get_unique_id()
+	var my_id := multiplayer.get_unique_id() if multiplayer.has_multiplayer_peer() else 0   # no peer for a moment during host migration
 	var line := _label(17, TEXT, 7)
 	line.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	if killer_name == "":
 		line.text = "%s died" % victim_name
 	else:
-		line.text = "%s  shot  %s   +%d" % [killer_name, victim_name, points]
+		# "Killer + Helper  shot  Victim" when someone assisted.
+		var who := killer_name if assist_names == "" else "%s + %s" % [killer_name, assist_names]
+		line.text = "%s  shot  %s   +%d" % [who, victim_name, points]
 	if killer_id == my_id:
 		line.add_theme_color_override("font_color", GOLD)
 		_show_points(points, victim_name)
 	elif victim_id == my_id:
 		line.add_theme_color_override("font_color", RED)
+	elif my_id in assist_ids:
+		line.add_theme_color_override("font_color", GOLD)
+		_show_assist(victim_name)
 	_feed.add_child(line)
 	# Keep at most 6 lines: remove the oldest (the first child).
 	if _feed.get_child_count() > 6: _feed.get_child(0).queue_free()
@@ -339,6 +344,19 @@ func show_boost(_seconds: float) -> void:
 
 ## The "+150" popup when you get a kill. Normal kills are worth 100, so more means you ended a
 ## streak and less means the victim was on a losing streak.
+## "+25 ASSIST" popup when you helped kill someone.
+func _show_assist(victim_name: String) -> void:
+	_popup.text = "+%d   assist on %s" % [game_mode.ASSIST_POINTS, victim_name]
+	_popup.pivot_offset = _popup.size * 0.5
+	_popup.scale = Vector2.ONE * 1.3
+	if _popup_tween: _popup_tween.kill()
+	_popup_tween = create_tween()
+	_popup_tween.set_parallel()
+	_popup_tween.tween_property(_popup, "modulate:a", 1.0, 0.08)
+	_popup_tween.tween_property(_popup, "scale", Vector2.ONE, 0.25).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	_popup_tween.chain().tween_property(_popup, "modulate:a", 0.0, 0.5).set_delay(1.0)
+
+
 func _show_points(points: int, victim_name: String) -> void:
 	_popup.text = "+%d" % points
 	if points > 100: _popup.text += "   streak ended!"
@@ -386,7 +404,7 @@ func _process(_delta: float) -> void:
 			_phase.text = "MATCH OVER"
 
 	# Your line under the timer. stats is keyed by peer id; worth() is deathmatch.gd's points formula.
-	var me_id := multiplayer.get_unique_id()
+	var me_id := multiplayer.get_unique_id() if multiplayer.has_multiplayer_peer() else 0   # no peer for a moment during host migration
 	if game_mode.stats.has(me_id):
 		var s: Dictionary = game_mode.stats[me_id]
 		_me.text = "%d pts   |   %s of %d   |   you're worth %d" % [s.points, _ordinal(_rank_of(me_id)), game_mode.stats.size(), game_mode.worth(s)]
@@ -455,14 +473,14 @@ func _update_countdown(phase: String, t: int) -> void:
 func _rebuild_scoreboard() -> void:
 	for c in _board_grid.get_children(): c.queue_free()
 	# Header row (7 labels = one row, because the grid has 7 columns).
-	for h in ["#", "Player", "Class", "K", "D", "Streak", "Points"]:
+	for h in ["#", "Player", "Class", "K", "A", "D", "Damage", "Streak", "Points"]:
 		var l := _label(15, GOLD, 0)
 		l.text = h
 		_board_grid.add_child(l)
 	# Sort peer ids by points, highest first.
 	var ids: Array = game_mode.stats.keys()
 	ids.sort_custom(func(a, b): return game_mode.stats[a].points > game_mode.stats[b].points)
-	var me_id := multiplayer.get_unique_id()
+	var me_id := multiplayer.get_unique_id() if multiplayer.has_multiplayer_peer() else 0   # no peer for a moment during host migration
 	for i in ids.size():
 		var s: Dictionary = game_mode.stats[ids[i]]
 		# Your own row is gold.
@@ -470,7 +488,7 @@ func _rebuild_scoreboard() -> void:
 		# Streak column: kill streak normally, or "-3" style when on a losing streak (3+ deaths in a row).
 		var streak_text := str(s.streak) if s.death_streak < 3 else "-%d" % s.death_streak
 		# s["class"] uses brackets because `class` is a GDScript keyword, so s.class wouldn't work.
-		for v in [str(i + 1), s.name, s["class"], str(s.kills), str(s.deaths), streak_text, str(s.points)]:
+		for v in [str(i + 1), s.name, s["class"], str(s.kills), str(s.get("assists", 0)), str(s.deaths), str(s.get("damage", 0)), streak_text, str(s.points)]:
 			var l := _label(18, color, 0)
 			l.text = v
 			_board_grid.add_child(l)

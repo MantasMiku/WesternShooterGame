@@ -83,6 +83,8 @@ const COLOR_OVERHEAL := Color(0.55, 0.85, 1.0)
 ## The local player this HUD is showing (set in bind_player).
 var player: Node3D
 var kill_cam: Control   ## Scenes/UI/kill_cam.gd - shows who killed you.
+## Scenes/UI/crosshair.gd - weapon-specific crosshair (replaces the old dot texture).
+var crosshair: Control
 ## Scenes/UI/teammate_health.gd - teammate HP under the crosshair, Medic's critical-health markers.
 var teammate_health: Control
 ## Health we are currently displaying (used to tell hits from heals).
@@ -105,6 +107,8 @@ var _ammo_tween: Tween
 var _last_ammo := -1
 var _floating: Array = []   # [{label, pos, age, drift}]
 var _shake_tweens := {}     # control -> [tween, home position]
+## Cigarette buff / crash timer above the health bar (hidden when there's none).
+var smoke_label: Label
 
 
 ## Runs once when the HUD enters the scene tree.
@@ -116,11 +120,31 @@ func _ready() -> void:
 	hurt_vignette.material = hurt_vignette.material.duplicate()
 	heal_vignette.material = heal_vignette.material.duplicate()
 	ammo_panel.hide()
+	# Weapon-specific crosshair, drawn in code. The old dot texture from hud.tscn is hidden.
+	var old_dot := get_node_or_null("Crosshair")
+	if old_dot: old_dot.hide()
+	crosshair = preload("res://Scenes/UI/crosshair.gd").new()
+	crosshair.name = "WeaponCrosshair"
+	add_child(crosshair)
 	# Teammate health display (pure code too). Added before the kill cam so the kill cam draws on top.
 	teammate_health = preload("res://Scenes/UI/teammate_health.gd").new()
 	teammate_health.name = "TeammateHealth"
 	add_child(teammate_health)
 	# The kill cam is pure code (no .tscn), so we create it with .new() and add it as a child.
+	smoke_label = Label.new()
+	smoke_label.name = "SmokeLabel"
+	smoke_label.add_theme_font_size_override("font_size", 22)
+	smoke_label.add_theme_constant_override("outline_size", 8)
+	smoke_label.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.85))
+	smoke_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	# Bottom-left, just above the health panel.
+	smoke_label.anchor_top = 1.0
+	smoke_label.anchor_bottom = 1.0
+	smoke_label.offset_left = 30.0
+	smoke_label.offset_top = -150.0
+	smoke_label.offset_bottom = -116.0
+	smoke_label.hide()
+	add_child(smoke_label)
 	kill_cam = preload("res://Scenes/UI/kill_cam.gd").new()
 	kill_cam.name = "KillCam"
 	add_child(kill_cam)
@@ -233,6 +257,7 @@ func _on_damage_taken(amount: int, attacker_position: Variant) -> void:
 
 ## Called whenever the current weapon changes or fires/reloads. Updates the ammo text and colour.
 func _on_weapon_status_changed(weapon) -> void:
+	crosshair.weapon = weapon   # shape follows the weapon in hand
 	# Melee weapons have no ammo, so hide the panel completely.
 	if !weapon.uses_ammo():
 		ammo_panel.hide()
@@ -325,6 +350,23 @@ func _process(delta: float) -> void:
 
 	_update_shake(delta)
 	_update_numbers(delta)
+	_update_smoke_label()
+
+
+## Shows what the cigarette is doing to you right now and for how long.
+func _update_smoke_label() -> void:
+	var st: Array = player.get_smoke_state() if player and is_instance_valid(player) and player.has_method("get_smoke_state") else ["", 0.0]
+	match st[0]:
+		"smoking":
+			smoke_label.text = "SMOKING  %ds   faster, -40%% damage taken" % ceili(st[1])
+			smoke_label.add_theme_color_override("font_color", Color(1.0, 0.75, 0.35))
+		"crash":
+			smoke_label.text = "CRASH  %ds   2x damage taken, slowed" % ceili(st[1])
+			smoke_label.add_theme_color_override("font_color", Color(1.0, 0.35, 0.3).lerp(Color.WHITE, 0.5 + 0.5 * sin(_time * 9.0)))
+		"slow":
+			smoke_label.text = "WINDED  %ds   slowed" % ceili(st[1])
+			smoke_label.add_theme_color_override("font_color", Color(0.75, 0.75, 0.8))
+	smoke_label.visible = st[0] != ""
 
 
 ## Extra camera shake from something nearby (explosions). 0..1.

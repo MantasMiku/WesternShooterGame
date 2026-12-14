@@ -1,0 +1,25 @@
+[remap]
+
+importer="wavefront_obj"
+importer_version=1
+type="Mesh"
+uid="uid://d4f7faqs8xllq"
+path="res://.godot/imported/Auto_Ammo_240.obj-a701644f929e8a6a1e62e9ab88f163e5.mesh"
+
+[deps]
+
+files=["res://.godot/imported/Auto_Ammo_240.obj-a701644f929e8a6a1e62e9ab88f163e5.mesh"]
+
+source_file="res://models/PSXAmmoBoxes/Automatic Ammo/Auto_Ammo_240.obj"
+dest_files=["res://.godot/imported/Auto_Ammo_240.obj-a701644f929e8a6a1e62e9ab88f163e5.mesh", "res://.godot/imported/Auto_Ammo_240.obj-a701644f929e8a6a1e62e9ab88f163e5.mesh"]
+
+[params]
+
+generate_tangents=true
+generate_lods=true
+generate_shadow_mesh=true
+generate_lightmap_uv2=false
+generate_lightmap_uv2_texel_size=0.2
+scale_mesh=Vector3(1, 1, 1)
+offset_mesh=Vector3(0, 0, 0)
+force_disable_mesh_compression=false

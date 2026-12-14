@@ -20,6 +20,10 @@ config/icon="res://icon.svg"
 window/stretch/mode="canvas_items"
 window/stretch/aspect="expand"
 
+[dotnet]
+
+project/assembly_name="WesternShooterGame"
+
 [editor_plugins]
 
 enabled=PackedStringArray("res://addons/func_godot/plugin.cfg")
@@ -94,5 +98,7 @@ quit={
 
 [rendering]
 
+rendering_device/d3d12/max_resource_descriptors=262144
 rendering_device/driver.windows="d3d12"
 textures/vram_compression/import_etc2_astc=true
+occlusion_culling/use_occlusion_culling=true

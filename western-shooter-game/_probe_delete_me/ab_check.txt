@@ -1,0 +1,5 @@
+MEDIC class_of=Medic
+  bought: heal_circle=1 overcharge=1 damage=2 speed=1 money=44500
+  multipliers: base_damage=1.20 base_speed=1.06 damage_mult=1.20
+  buying another class's ability: ab_charge=<null> (expect null)
+menu shot

@@ -1,0 +1,8 @@
+[gd_resource type="StandardMaterial3D" format=3 uid="uid://83yr0tv2norg"]
+
+[ext_resource type="Texture2D" uid="uid://b8ec4s4ugynqw" path="res://TrenchBrooms/textures/isle_woodflr2b.png" id="1_ndfvt"]
+
+[resource]
+albedo_texture = ExtResource("1_ndfvt")
+metallic_specular = 0.0
+texture_filter = 2

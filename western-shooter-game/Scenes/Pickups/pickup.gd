@@ -1,10 +1,14 @@
 extends Area3D
-## Health or ammo pickup. The server decides who gets it; everyone sees it vanish and come back.
+## Health, ammo or cigarette pickup. The server decides who gets it; everyone sees it vanish and
+## come back.
 ##
-## Used on the root (an Area3D) of the health_pickup.tscn / ammo_pickup.tscn scenes. They are
-## placed by the Death Match game mode (deathmatch.gd, at the level's PickupSpots markers) and
-## the "ammo box" a dead player leaves behind is spawned by multiplayer_test_scene.gd
-## (_spawn_drop, with single_use = true).
+## Used on the root (an Area3D) of the pickup scenes in Scenes/Pickups:
+##   medkit_pickup.tscn (+100 HP), pills_pickup.tscn (+25 HP),
+##   ammo_large_pickup.tscn (all spare ammo), ammo_small_pickup.tscn (a quarter of it),
+##   cigarettes_pickup.tscn (the hidden event item, see receive_cigarettes in player_controller.gd).
+## The game modes place them at the level's PickupSpots markers (pickup_catalog.gd picks the
+## scene from the marker name), and the ammo box a dead player leaves behind is spawned by
+## multiplayer_test_scene.gd (_spawn_drop, with single_use = true).
 ##
 ## Multiplayer:
 ##  - Every peer spins and bobs the model (_process) - that's just looks.
@@ -14,12 +18,20 @@ extends Area3D
 ##    every peer to hide/show the pickup with the _set_available RPC.
 
 ## What this pickup gives.
-enum Kind { HEALTH, AMMO }
+enum Kind { HEALTH, AMMO, CIGARETTES }
 
 @export var kind := Kind.HEALTH
 ## Health: fraction of the player's max health. Ammo: fraction of each gun's spare ammo.
 ## (@export_range limits the Inspector slider to 0.05 - 1.0.)
 @export_range(0.05, 1.0) var amount := 0.5
+## Health only: a fixed number of HP instead of a fraction (0 = use `amount`).
+## The medkit gives 100, the pill bottle 25.
+@export var heal_amount := 0
+## False = the pickup never comes back by itself; something else (the cigarette event in
+## team_basic.gd) decides when it shows up again.
+@export var auto_respawn := true
+## How high above the ground the model floats (it bobs 6 cm up and down around this).
+@export var float_height := 0.12
 ## Seconds after being taken before it comes back.
 @export var respawn_seconds := 20.0
 ## Dropped by a dead player: can be taken once (no respawn) and vanishes after `lifetime` seconds.
@@ -44,6 +56,18 @@ func _ready() -> void:
 	collision_mask = 0b10   # players
 	# Random start so pickups placed next to each other don't spin in perfect sync. TAU = 2*PI.
 	_t = randf() * TAU
+	# Map markers usually sit a bit above the floor; drop onto the ground so the pickup doesn't
+	# hover. Every peer does the same ray against the same map, so they all end up in one place.
+	_snap_to_ground.call_deferred()
+
+
+## Moves the pickup straight down onto the floor below it (up to 3 m).
+func _snap_to_ground() -> void:
+	if !is_inside_tree(): return
+	var from := global_position + Vector3.UP * 0.3
+	var q := PhysicsRayQueryParameters3D.create(from, from + Vector3.DOWN * 3.3, 1)   # layer 1 = world
+	var hit := get_world_3d().direct_space_state.intersect_ray(q)
+	if !hit.is_empty(): global_position = hit.position
 
 
 ## Every frame: animate on all peers; on the server also run the lifetime and respawn timers.
@@ -51,7 +75,7 @@ func _process(delta: float) -> void:
 	# Spin and bob.
 	_t += delta
 	visual.rotation.y = _t * 1.2                       # 1.2 radians per second
-	visual.position.y = 0.35 + sin(_t * 2.0) * 0.08    # float 0.08 m up and down around 0.35 m
+	visual.position.y = float_height + sin(_t * 2.0) * 0.06   # bob 6 cm up and down
 	# Below here: server only (multiplayer_peer is null when no game is running).
 	if multiplayer.multiplayer_peer == null or !multiplayer.is_server(): return
 	if single_use and lifetime > 0.0 and available:
@@ -59,7 +83,7 @@ func _process(delta: float) -> void:
 		if lifetime <= 0.0:
 			_set_available.rpc(false)   # nobody took it in time
 			return
-	if !available:
+	if !available and auto_respawn:
 		_respawn_left -= delta
 		if _respawn_left <= 0.0:
 			_set_available.rpc(true)
@@ -82,9 +106,17 @@ func _try_give(body: Node) -> bool:
 	match kind:
 		Kind.HEALTH:
 			if body.health >= body.max_health: return false   # full health: leave it for someone else
-			body.receive_heal.rpc_id(owner_id, ceili(body.max_health * amount))
+			var hp := heal_amount if heal_amount > 0 else ceili(body.max_health * amount)
+			body.receive_heal.rpc_id(owner_id, hp)
 		Kind.AMMO:
 			body.receive_ammo.rpc_id(owner_id, amount)
+		Kind.CIGARETTES:
+			# Still smoking or still paying for the last pack: leave it for someone else.
+			if body.has_method("is_smoke_busy") and body.is_smoke_busy(): return false
+			body.receive_cigarettes.rpc_id(owner_id)
+			# Let the game mode announce it / schedule the next pack.
+			var gm := get_parent()
+			if gm and gm.has_method("on_cigarettes_taken"): gm.on_cigarettes_taken(self, body)
 	_respawn_left = respawn_seconds
 	_set_available.rpc(false)   # hide it for everyone
 	return true

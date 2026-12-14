@@ -72,6 +72,9 @@ extends "res://Scripts/Weapons/weapon.gd"
 @export var recoil_pitch_degrees := 14.0 ## Viewmodel tips up this much.
 @export var view_punch_degrees := 1.5    ## Your camera kicks up this much per shot (your view only).
 @export var tracers := true              ## Bullet streaks + dust puffs (everyone sees them).
+## After each shot, rack the action (pump shotguns, lever rifles): a quick pull-back-and-tilt
+## that fits inside the fire cooldown, so you SEE why there's a wait between shots.
+@export var rack_after_shot := false
 
 ## Script with a static spawn() that draws one bullet streak (Scripts/Effects/tracer.gd).
 const Tracer = preload("res://Scripts/Effects/tracer.gd")
@@ -198,11 +201,21 @@ func _fire() -> void:
 		var dir := (-basis.z + basis.x * r * cos(a) + basis.y * r * sin(a)).normalized()
 
 		var hit := _trace(origin, origin + dir * max_range)
+		# A head can stick out of its body capsule (a monster leaning forward or lunging), so a
+		# bullet can go through the head without touching the body. Check head hitboxes up to
+		# whatever the bullet hit first (so never through walls) and count that as a headshot.
+		var head_only := false
+		var head_target = _head_in_the_way(origin, hit.position if !hit.is_empty() else origin + dir * max_range)
+		if head_target and (hit.is_empty() or hit.collider != head_target.target):
+			hit = {collider = head_target.target, position = head_target.position}
+			head_only = true
 		if hit.is_empty():
 			# Missed everything: the tracer just flies to max range.
 			tracer_ends.append([origin + dir * max_range, false])
 			continue
 		var target = hit.collider
+		# A body that only stands in for someone (a big zombie's hit body) - hit its owner.
+		if target and target.has_meta("damage_owner"): target = target.get_meta("damage_owner")
 		# Players have receive_damage(); anything else is the world (walls, floor, props).
 		var is_player: bool = target.has_method("receive_damage")
 		tracer_ends.append([hit.position, !is_player])
@@ -214,7 +227,7 @@ func _fire() -> void:
 		var dist := origin.distance_to(hit.position)
 		var t := clampf(inverse_lerp(falloff_start, falloff_end, dist), 0.0, 1.0)
 		var dmg := damage_per_pellet * lerpf(1.0, min_damage_multiplier, t)
-		if _passes_through_head(target, origin, dir, hit.position):
+		if head_only or _passes_through_head(target, origin, dir, hit.position):
 			dmg *= headshot_multiplier
 			headshot_targets[target] = true
 		# Add this pellet's damage to the running total for that player.
@@ -223,8 +236,9 @@ func _fire() -> void:
 
 	# One damage message per player hit (not one per pellet).
 	for target in damage_by_target:
-		# damage_multiplier = buffs on the shooter (1.0 normally).
-		var total := roundi(damage_by_target[target] * player.damage_multiplier)
+		# Buffs on the shooter (1.0 normally) and critical hits - see player.outgoing_damage().
+		var od: Array = player.outgoing_damage(damage_by_target[target])
+		var total: int = od[0]
 		if total > 0:
 			# rpc_id sends the RPC only to the peer that owns the victim; that peer lowers
 			# its own health. combat_id says who gets credit for the kill.
@@ -233,7 +247,7 @@ func _fire() -> void:
 			var pts: Array = hit_points[target]
 			var avg := Vector3.ZERO
 			for pt in pts: avg += pt
-			player.report_damage_dealt(total, avg / pts.size(), false, headshot_targets.has(target))
+			player.report_damage_dealt(total, avg / pts.size(), false, headshot_targets.has(target) or od[1])
 
 	if tracers and !tracer_ends.is_empty():
 		# Packed arrays are compact and cheap to send over the network. Parallel arrays:
@@ -270,6 +284,22 @@ func _passes_through_head(target: Node, origin: Vector3, dir: Vector3, body_hit:
 	var r := _space().intersect_ray(q)
 	# Must be THIS target's head, not someone else's standing behind.
 	return !r.is_empty() and r.collider == head
+
+
+## The first head hitbox on the line from..to (not our own), as {target, position}, or null.
+## The target is the node the head belongs to (the first parent with receive_damage).
+func _head_in_the_way(from: Vector3, to: Vector3):
+	if headshot_multiplier <= 1.0: return null
+	var q := PhysicsRayQueryParameters3D.create(from, to, HITBOX_LAYER)
+	q.collide_with_areas = true
+	q.collide_with_bodies = false
+	if player.head_hitbox: q.exclude = [player.head_hitbox.get_rid()]
+	var r := _space().intersect_ray(q)
+	if r.is_empty(): return null
+	var n: Node = r.collider
+	while n and !n.has_method("receive_damage"): n = n.get_parent()
+	if n == null or n == player or n.get("is_dead"): return null
+	return {target = n, position = r.position}
 
 
 ## Where tracers start: the muzzle of the gun that just fired.
@@ -371,30 +401,51 @@ func play_attack_visual() -> void:
 		muzzle_flash.restart()
 		muzzle_flash.emitting = true
 	if !viewmodel: return
+	# Kick back and up, with a little random roll so no two shots look exactly the same.
+	var roll := deg_to_rad(randf_range(-0.25, 0.25) * recoil_pitch_degrees)
 	var kicked := _rest_transform.translated_local(Vector3(0, 0, recoil_kick)) \
-		.rotated_local(Vector3.RIGHT, deg_to_rad(recoil_pitch_degrees))
+		.rotated_local(Vector3.RIGHT, deg_to_rad(recoil_pitch_degrees)).rotated_local(Vector3.FORWARD, roll)
 	var tw := _new_tween()
-	tw.tween_property(viewmodel, "transform", kicked, 0.05).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
-	tw.tween_property(viewmodel, "transform", _rest_transform, 0.3).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN_OUT)
+	tw.tween_property(viewmodel, "transform", kicked, 0.04).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	if rack_after_shot:
+		# Settle, rack the action (pull back + tilt), then back to rest - all inside the cooldown.
+		var racked := _rest_transform.translated(Vector3(0, -0.03, 0.07)).rotated_local(Vector3.FORWARD, deg_to_rad(-14.0))
+		tw.tween_property(viewmodel, "transform", _rest_transform, fire_cooldown * 0.2).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+		tw.tween_property(viewmodel, "transform", racked, fire_cooldown * 0.25).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN_OUT)
+		tw.tween_property(viewmodel, "transform", _rest_transform, fire_cooldown * 0.3).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+		return
+	# Spring back: overshoots a hair and settles (TRANS_BACK), which reads as weight.
+	tw.tween_property(viewmodel, "transform", _rest_transform, 0.28).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 
 
 ## Reload animation (every peer). Timed from reload_time so it always matches the real reload.
 func play_reload_visual() -> void:
 	if !viewmodel: return
 	if reload_per_round:
-		# Quick tilt per round loaded.
-		# (This is played again for every round, see _finish_reload().)
-		var tilted := _rest_transform.translated(Vector3(-0.05, -0.08, 0.05)) \
-			.rotated_local(Vector3.FORWARD, deg_to_rad(-25.0)).rotated_local(Vector3.RIGHT, deg_to_rad(10.0))
-		var t := _new_tween()
-		t.tween_property(viewmodel, "transform", tilted, reload_time * 0.4).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
-		t.tween_property(viewmodel, "transform", _rest_transform, reload_time * 0.6).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN_OUT)
+		# One round at a time: the gun turns to a "loading" pose and STAYS there while rounds go
+		# in, with a little push for each round (this is called again for every round).
+		# It only swings back to rest once no new round arrives (or when you fire).
+		# Not _new_tween(): that would snap the gun back to rest between rounds (the old twitch).
+		var load_pose := _rest_transform.translated(Vector3(-0.04, -0.07, 0.04)) \
+			.rotated_local(Vector3.FORWARD, deg_to_rad(-22.0)).rotated_local(Vector3.RIGHT, deg_to_rad(8.0))
+		var pushed := load_pose.translated_local(Vector3(0.0, 0.015, -0.04))
+		if _tween: _tween.kill()
+		_tween = create_tween()
+		_tween.tween_property(viewmodel, "transform", load_pose, minf(0.12, reload_time * 0.35)).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+		_tween.tween_property(viewmodel, "transform", pushed, reload_time * 0.2).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+		_tween.tween_property(viewmodel, "transform", load_pose, reload_time * 0.2).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+		# Wait a bit longer than one round: if another round comes, this tween is replaced first.
+		_tween.tween_interval(reload_time * 0.6)
+		_tween.tween_property(viewmodel, "transform", _rest_transform, 0.22).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 		return
-	# Dip the gun down and tilt it, hold, then bring it back up over reload_time.
-	# 25 % going down + 45 % holding + 30 % coming back = 100 % of reload_time.
+	# Whole magazine: dip and tilt the gun, a "shove the shells in" bump in the middle,
+	# then swing back up with a slight overshoot. 25 % down + 20 + 20 + 10 % hold + 25 % up.
 	var lowered := _rest_transform.translated(Vector3(0, -0.25, 0.1)) \
 		.rotated_local(Vector3.RIGHT, deg_to_rad(30.0))
+	var shoved := lowered.translated_local(Vector3(0, 0.03, -0.05)).rotated_local(Vector3.RIGHT, deg_to_rad(-6.0))
 	var tw := _new_tween()
 	tw.tween_property(viewmodel, "transform", lowered, reload_time * 0.25).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
-	tw.tween_interval(reload_time * 0.45)
-	tw.tween_property(viewmodel, "transform", _rest_transform, reload_time * 0.3).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN_OUT)
+	tw.tween_property(viewmodel, "transform", shoved, reload_time * 0.2).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	tw.tween_property(viewmodel, "transform", lowered, reload_time * 0.2).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	tw.tween_interval(reload_time * 0.1)
+	tw.tween_property(viewmodel, "transform", _rest_transform, reload_time * 0.25).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)

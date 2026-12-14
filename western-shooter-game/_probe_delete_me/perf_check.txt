@@ -1,0 +1,31 @@
+map mesh: 18 surfaces, 37706 vertices, 18688 triangles, AABB [P: (-229.0, -24.0, -60.0), S: (247.0, 106.0, 132.0)]
+collision shapes: 1629, omni lights: 29 (27 with shadows), fog volumes: 6
+env: vol fog true ssao true glow true ssr false sdfgi false, shadow atlas 4096
+
+== baseline per view
+start room           fps 498 | frame 2.01 ms | GPU 1.55 ms | render-CPU 0.43 ms | draws 665 | prims 560k | objs 883 | physics 0.65 ms | process 4.14 ms
+hall (from balcony)  fps 423 | frame 2.36 ms | GPU 1.46 ms | render-CPU 0.67 ms | draws 1280 | prims 1230k | objs 1480 | physics 0.60 ms | process 5.39 ms
+big room / void      fps 698 | frame 1.43 ms | GPU 1.14 ms | render-CPU 0.22 ms | draws 245 | prims 210k | objs 425 | physics 0.62 ms | process 3.02 ms
+walkway              fps 841 | frame 1.19 ms | GPU 0.81 ms | render-CPU 0.20 ms | draws 238 | prims 110k | objs 453 | physics 0.51 ms | process 2.76 ms
+far area (x -120)    fps 884 | frame 1.13 ms | GPU 0.73 ms | render-CPU 0.14 ms | draws 127 | prims 98k | objs 307 | physics 15.09 ms | process 2.68 ms
+
+== feature cost, view: hall (from balcony)
+baseline             fps 378 | frame 2.64 ms | GPU 1.49 ms | render-CPU 0.78 ms | draws 1484 | prims 1454k | objs 1684 | physics 0.53 ms | process 6.22 ms
+lamp shadows OFF     fps 744 | frame 1.34 ms | GPU 1.07 ms | render-CPU 0.21 ms | draws 229 | prims 107k | objs 429 | physics 0.54 ms | process 3.08 ms
+volumetric fog OFF   fps 397 | frame 2.52 ms | GPU 1.36 ms | render-CPU 0.76 ms | draws 1484 | prims 1454k | objs 1684 | physics 0.56 ms | process 5.90 ms
+SSAO OFF             fps 380 | frame 2.63 ms | GPU 1.40 ms | render-CPU 0.77 ms | draws 1484 | prims 1454k | objs 1684 | physics 0.50 ms | process 5.25 ms
+glow OFF             fps 406 | frame 2.46 ms | GPU 1.30 ms | render-CPU 0.74 ms | draws 1484 | prims 1454k | objs 1684 | physics 1.98 ms | process 3.35 ms
+moon shadow OFF      fps 426 | frame 2.35 ms | GPU 1.28 ms | render-CPU 0.69 ms | draws 1356 | prims 1376k | objs 1550 | physics 0.49 ms | process 3.02 ms
+ALL of them OFF      fps 1036 | frame 0.97 ms | GPU 0.47 ms | render-CPU 0.12 ms | draws 101 | prims 29k | objs 295 | physics 0.54 ms | process 2.06 ms
+
+== feature cost, view: big room / void
+baseline             fps 711 | frame 1.41 ms | GPU 1.12 ms | render-CPU 0.22 ms | draws 245 | prims 210k | objs 425 | physics 0.53 ms | process 2.61 ms
+lamp shadows OFF     fps 772 | frame 1.29 ms | GPU 1.06 ms | render-CPU 0.16 ms | draws 143 | prims 98k | objs 323 | physics 14.20 ms | process 2.36 ms
+volumetric fog OFF   fps 714 | frame 1.40 ms | GPU 1.03 ms | render-CPU 0.22 ms | draws 245 | prims 210k | objs 425 | physics 0.59 ms | process 2.33 ms
+SSAO OFF             fps 764 | frame 1.31 ms | GPU 1.04 ms | render-CPU 0.19 ms | draws 245 | prims 210k | objs 425 | physics 0.51 ms | process 2.53 ms
+glow OFF             fps 789 | frame 1.27 ms | GPU 0.97 ms | render-CPU 0.20 ms | draws 245 | prims 210k | objs 425 | physics 0.53 ms | process 2.38 ms
+moon shadow OFF      fps 893 | frame 1.12 ms | GPU 0.75 ms | render-CPU 0.16 ms | draws 159 | prims 135k | objs 339 | physics 0.52 ms | process 2.38 ms
+ALL of them OFF      fps 1153 | frame 0.87 ms | GPU 0.34 ms | render-CPU 0.08 ms | draws 57 | prims 23k | objs 237 | physics 0.56 ms | process 1.74 ms
+
+== during a wave, 26 zombies alive
+hall, wave           fps 230 | frame 4.35 ms | GPU 1.92 ms | render-CPU 1.13 ms | draws 2277 | prims 2081k | objs 2410 | physics 1.72 ms | process 6.57 ms

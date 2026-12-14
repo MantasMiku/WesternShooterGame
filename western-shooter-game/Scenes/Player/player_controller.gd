@@ -86,6 +86,19 @@ const FALL_CREDIT_SECONDS := 6.0
 var _last_attacker := 0
 ## Time (seconds since the game started) when we were last hurt by someone.
 var _last_attacked_at := -100.0
+
+# --- Assists ---------------------------------------------------------------------------------
+## Anyone who hurt us in the last ASSIST_SECONDS before we die gets an assist (except the killer).
+const ASSIST_SECONDS := 10.0
+var _damage_log := {}   # attacker combat_id -> time (seconds) they last hurt us
+
+# --- "I need healing!" (E) -------------------------------------------------------------------
+## Seconds a call stays visible above your head (teammates see it, Medics through walls).
+const MEDIC_CALL_SECONDS := 4.0
+const MEDIC_CALL_COOLDOWN := 3.0
+## Time (in Time.get_ticks_msec() / 1000 seconds) until which the call is shown. Set on every peer.
+var medic_call_until := 0.0
+var _medic_call_ready_at := 0.0
 var died_from_fall := false   ## How the last death happened (for the death screen).
 var death_weapon := ""        ## What dealt the killing blow (for the kill cam).
 var _fall_safe_until := 0.0   # just respawned: the death zone may still "see" where we died
@@ -96,6 +109,17 @@ var is_dead := false: set = _set_dead
 var player_name := "Player"        ## Set by the spawner.
 var damage_multiplier := 1.0       ## Buffs (weapons multiply their damage by this).
 var speed_multiplier := 1.0        ## Buffs (multiplies the move speed, see get_move_speed()).
+## Permanent upgrades (Wave Survival shop level-ups). Buffs multiply on top of these, and
+## dying / a buff running out goes back to these instead of to 1.0.
+var base_damage_multiplier := 1.0
+var base_speed_multiplier := 1.0
+## Class abilities (Wave Survival, see wave_abilities.gd): extra multipliers on top of everything
+## above, so they never fight with the boost/cigarette code that resets damage/speed_multiplier.
+var ability_damage_mult := 1.0     ## Outgoing damage (Medic's Overcharge: x2).
+var ability_speed_mult := 1.0      ## Move speed (Overcharge: x2).
+var ability_damage_taken := 1.0    ## Incoming damage (Overcharge, Sheriff's Absolute Unit).
+var explosion_damage_taken := 1.0  ## Incoming explosion damage (Bomber's Blast Resistance).
+var crit_chance := 0.0             ## Chance a hit does 2x damage (Wave Survival "Crit" from the chest).
 ## Seconds left until respawn while dead (counted down in _tick_timers).
 var _respawn_left := 0.0
 ## Seconds left of the current damage/speed buff (0 = no buff).
@@ -112,12 +136,32 @@ var start_dead_for := 0.0
 const STATUS_FIRE := 1
 const STATUS_HEALING := 2
 const STATUS_POISON := 4
+const STATUS_SMOKING := 8      ## Cigarette buff: a lit cigarette with smoke in the mouth.
+const STATUS_WITHDRAWAL := 16  ## After the cigarette: coughing grey puffs (takes 2x damage, slowed).
 ## Which status effects are active (bit flags above). Synced to everyone "on change" by the
 ## MultiplayerSynchronizer; the setter updates the visible effect on every peer.
 var status_flags := 0: set = _set_status_flags
 ## The node that draws the flames / healing effect on our body (created in _ready).
 var _status_fx: Node3D
 const StatusEffects = preload("res://Scripts/Effects/status_effects.gd")
+
+# --- Cigarettes (hidden event item in Team vs Team) ---------------------------------------
+## Sequence after picking up the pack (all on the owner's peer, timers in _tick_smoke):
+##   1. SMOKING for SMOKE_SECONDS: faster and takes less damage from everything.
+##   2. CRASH: for CRASH_DAMAGE_SECONDS takes double damage, and for CRASH_SLOW_SECONDS
+##      (a bit longer) moves slower.
+const SMOKE_SECONDS := 15.0
+const SMOKE_SPEED := 1.3            ## Move speed x1.3 while smoking.
+const SMOKE_DAMAGE_TAKEN := 0.6     ## Takes 60% damage while smoking (40% resistance).
+const CRASH_DAMAGE_SECONDS := 5.0
+const CRASH_DAMAGE_TAKEN := 2.0     ## Takes 2x damage right after.
+const CRASH_SLOW_SECONDS := 9.0
+const CRASH_SPEED := 0.7            ## Move speed x0.7 while the slow lasts.
+var _smoke_left := 0.0              # seconds of buff left
+var _crash_damage_left := 0.0       # seconds of double damage left
+var _crash_slow_left := 0.0         # seconds of slow left
+## Signal for the HUD (owner's peer only).
+signal smoke_started(seconds: float)
 
 # --- Heal over time (HoT) ------------------------------------------------------------------
 
@@ -146,6 +190,19 @@ var _poison_weapon := ""     # weapon name for the kill feed / kill cam
 ## Render layer used only to hide your own body from your own camera (layer 20, chosen to stay out of your way).
 ## 1 << 19 means "bit number 19" = render layer 20 in the editor (the editor counts from 1).
 const OWN_BODY_RENDER_LAYER := 1 << 19
+## Render layer for OTHER players' first-person guns (render layer 19). Every player has their
+## viewmodels attached to their camera; on your screen, other players' copies would float in
+## front of their faces, so they go on this layer and your camera skips it. Other players are
+## seen holding the weapon in their third-person body (humanoid_model.gd) instead.
+const OTHERS_VIEWMODEL_LAYER := 1 << 18
+## Render layer for YOUR OWN first-person guns (render layer 18). The main camera skips it and a
+## second camera draws only this layer on top of the picture, so the gun never sinks into walls.
+const OWN_VIEWMODEL_LAYER := 1 << 17
+## Physics layer 6: invisible walls only players bump into (e.g. the dead-end corridors in
+## Wave Survival that zombies come out of). Zombies, bullets and the navmesh ignore it.
+const PLAYER_BLOCKER_LAYER := 1 << 5
+var _vm_overlay: CanvasLayer      # holds the viewmodel camera's SubViewport (own player only)
+var _vm_camera: Camera3D
 
 # --- Health and team -----------------------------------------------------------------------
 
@@ -246,7 +303,15 @@ func _enter_tree():
 ## player you control yourself, grab the mouse and switch to this player's camera.
 func _ready() -> void:
 	health = max_health
+	collision_mask |= PLAYER_BLOCKER_LAYER
 	_apply_team_color()
+	# "call_medic" (E) is created from code if the project doesn't define it, so no Project
+	# Settings edit is needed. (Rebind it in Project Settings > Input Map if you like.)
+	if !InputMap.has_action("call_medic"):
+		InputMap.add_action("call_medic")
+		var ev := InputEventKey.new()
+		ev.physical_keycode = KEY_E
+		InputMap.action_add_event("call_medic", ev)
 	# Create the visible status effects node (flames when boosted, sparkles when healing).
 	_status_fx = StatusEffects.new()
 	_status_fx.name = "StatusEffects"
@@ -258,9 +323,15 @@ func _ready() -> void:
 	if weapon_manager:
 		# This class has its own weapons, so hide the base class's built-in shotgun.
 		$"HeadOriginalPosition/Head/CameraSmooth/Camera3D/Pump-Shotgun-Long".visible = false
+	# Not my own player (someone else's copy, or a bot): hide its first-person guns from my camera.
+	if !is_multiplayer_authority() or is_bot:
+		for g in camera.find_children("*", "GeometryInstance3D", true, false):
+			g.layers = OTHERS_VIEWMODEL_LAYER
 	# Everything below is only for "my own" player on this computer: not other people's
 	# copies, and not bots (which belong to the server but have no person looking through them).
 	if !is_multiplayer_authority() or is_bot: return
+	camera.cull_mask &= ~OTHERS_VIEWMODEL_LAYER
+	_setup_viewmodel_overlay()
 	_hide_own_body_from_own_camera()
 	_status_fx.hide_from_layer(OWN_BODY_RENDER_LAYER)
 
@@ -268,18 +339,127 @@ func _ready() -> void:
 	%Camera3D.current = true   # look through this player's camera
 	GameSettings.apply_to_player(self)   # mouse sensitivity, field of view
 
-## Colours the body capsule by team so you can tell friend from foe.
+## Stops your first-person gun from clipping into walls.
+## The gun is a real 3D object in front of the camera, so when you walk up to a wall the wall is
+## closer than the gun barrel and hides part of it. Fix (the usual one in FPS games): draw the
+## gun separately, on top of everything.
+##  - Your viewmodels go on their own render layer, which the main camera skips.
+##  - A second camera inside a transparent SubViewport sees ONLY that layer. It copies the main
+##    camera's position, rotation and FOV right before every frame is drawn, and its picture is
+##    laid over the main one (a CanvasLayer below the HUD).
+## The overlay shares the level's World3D, so the gun is lit by the same lights - but only by
+## lights that are ALSO on render layer 18 (a camera ignores lights outside its cull mask).
+## mine_lamp.tscn's light and the level's moon (DirectionalLight3D) have layers 1 + 18 for this.
+func _setup_viewmodel_overlay() -> void:
+	for g in camera.find_children("*", "GeometryInstance3D", true, false):
+		g.layers = OWN_VIEWMODEL_LAYER
+	camera.cull_mask &= ~OWN_VIEWMODEL_LAYER
+	_vm_overlay = CanvasLayer.new()
+	_vm_overlay.name = "ViewmodelOverlay"
+	_vm_overlay.layer = -1   # above the 3D picture, below every HUD / menu (they use 0 and up)
+	add_child(_vm_overlay)
+	var box := SubViewportContainer.new()
+	box.stretch = true
+	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	box.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_vm_overlay.add_child(box)
+	var vp := SubViewport.new()
+	vp.transparent_bg = true
+	vp.handle_input_locally = false
+	vp.msaa_3d = get_viewport().msaa_3d
+	vp.screen_space_aa = get_viewport().screen_space_aa
+	vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	box.add_child(vp)
+	_vm_camera = Camera3D.new()
+	_vm_camera.cull_mask = OWN_VIEWMODEL_LAYER
+	_vm_camera.near = 0.01
+	# Same lighting, but nothing that would draw over the transparent background or be applied
+	# twice (sky, fog, glow, screen-space effects).
+	var world_env: Environment = get_viewport().world_3d.environment if get_viewport().world_3d else null
+	var env: Environment = world_env.duplicate() if world_env else Environment.new()
+	# The level's ambient light usually comes "from the background" (the sky). The overlay must
+	# not draw that background, so take the ambient / reflected light straight from the same
+	# sky (or colour) instead - otherwise the gun would only get direct light and look black.
+	if world_env:
+		if world_env.ambient_light_source == Environment.AMBIENT_SOURCE_BG:
+			if world_env.background_mode == Environment.BG_SKY:
+				env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
+			else:
+				env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+				env.ambient_light_color = world_env.background_color
+		if world_env.reflected_light_source == Environment.REFLECTION_SOURCE_BG and world_env.background_mode == Environment.BG_SKY:
+			env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
+	env.background_mode = Environment.BG_CLEAR_COLOR
+	env.fog_enabled = false
+	env.volumetric_fog_enabled = false
+	env.glow_enabled = false
+	env.ssao_enabled = false
+	env.ssil_enabled = false
+	env.ssr_enabled = false
+	env.sdfgi_enabled = false
+	_vm_camera.environment = env
+	vp.add_child(_vm_camera)
+	_vm_camera.current = true   # current camera of the SubViewport (not of the main window)
+	# A soft light that lights ONLY your gun (its cull mask is the viewmodel layer), so the gun
+	# stays readable in dark places without lighting up the world around you.
+	var fill := OmniLight3D.new()
+	fill.name = "ViewmodelFill"
+	fill.light_cull_mask = OWN_VIEWMODEL_LAYER
+	# A camera also skips LIGHTS that aren't on a layer it draws, so the light itself must be on
+	# the viewmodel layer too (same reason the lamps and the moon carry that layer).
+	fill.layers = OWN_VIEWMODEL_LAYER
+	fill.light_color = Color(1.0, 0.92, 0.82)
+	fill.light_energy = 0.55
+	fill.light_specular = 0.4
+	fill.omni_range = 2.0
+	fill.shadow_enabled = false
+	fill.position = Vector3(0.3, 0.35, 0.25)   # above, right and slightly behind the camera
+	camera.add_child(fill)
+	RenderingServer.frame_pre_draw.connect(_sync_viewmodel_camera)
+
+
+## Right before the frame is drawn (after all movement, mouse look and camera smoothing), put the
+## viewmodel camera exactly where the main camera is.
+func _sync_viewmodel_camera() -> void:
+	if !is_instance_valid(_vm_camera): return
+	var xf := camera.global_transform
+	_vm_camera.global_transform = xf
+	_vm_camera.fov = camera.fov
+	# A node's new transform normally reaches the renderer only at the next transform flush,
+	# which would draw the gun from LAST frame's camera while it moves (a trailing ghost image).
+	# Tell the renderer directly so this frame uses this frame's camera.
+	var rid := _vm_camera.get_camera_rid()
+	RenderingServer.camera_set_transform(rid, xf)
+	RenderingServer.camera_set_perspective(rid, camera.fov, _vm_camera.near, _vm_camera.far)
+	# Only while we're looking through our own camera (not e.g. a kill cam or spectating).
+	_vm_overlay.visible = camera.current
+
+
+func _exit_tree() -> void:
+	if RenderingServer.frame_pre_draw.is_connected(_sync_viewmodel_camera):
+		RenderingServer.frame_pre_draw.disconnect(_sync_viewmodel_camera)
+
+
+## Colours the body by team so you can tell friend from foe (shirt, poncho, hat band...).
 func _apply_team_color() -> void:
-	var mat := StandardMaterial3D.new()
+	var color: Color
 	if team >= 100:
 		# Free-for-all (each player has their own team id): give everyone their own colour.
 		# Multiplying by 0.618 (the golden ratio) and keeping the fraction spreads the hues
 		# evenly around the colour wheel, so neighbouring ids get clearly different colours.
-		mat.albedo_color = Color.from_hsv(fmod((team - 100) * 0.618, 1.0), 0.65, 0.9)
+		color = Color.from_hsv(fmod((team - 100) * 0.618, 1.0), 0.65, 0.9)
 	else:
-		mat.albedo_color = TEAM_COLORS[team % TEAM_COLORS.size()]
-	# material_override replaces the mesh's material just for this player instance.
-	$WorldModel/MeshInstance3D.material_override = mat
+		color = TEAM_COLORS[team % TEAM_COLORS.size()]
+	var body = $WorldModel.get_node_or_null("Humanoid")
+	if body:
+		body.set_team_color(color)
+		return
+	# Older setup: a plain capsule mesh.
+	var mi := $WorldModel.get_node_or_null("MeshInstance3D") as MeshInstance3D
+	if mi:
+		var mat := StandardMaterial3D.new()
+		mat.albedo_color = color
+		mi.material_override = mat
 
 ## Your own capsule (and its outline) would otherwise block your view from the inside.
 ## Other players still see your body, and it still casts a shadow.
@@ -322,9 +502,9 @@ func _handle_no_clip(delta: float) -> bool:
 ## The speed (m/s) you are trying to reach right now: walking, sprinting or crouching, times buffs.
 func get_move_speed() -> float:
 	if is_crouched:
-		return walk_speed * 0.8 * speed_multiplier
+		return walk_speed * 0.8 * speed_multiplier * ability_speed_mult * get_smoke_speed_factor()
 
-	return (sprint_speed if _wants("sprint") else walk_speed) * speed_multiplier
+	return (sprint_speed if _wants("sprint") else walk_speed) * speed_multiplier * ability_speed_mult * get_smoke_speed_factor()
 
 ## Godot calls this for input events that no UI element used up (so clicks on menus don't
 ## reach the game). Handles mouse look, the noclip speed wheel and the fire button.
@@ -356,6 +536,9 @@ func _unhandled_input(event: InputEvent) -> void:
 
 	if Input.is_action_just_pressed("shoot") and was_captured:
 		_primary_fire()
+	# E: "I need healing!" (event.is_action_pressed: only the key-down event, once per press).
+	if event.is_action_pressed("call_medic") and !event.is_echo():
+		call_medic()
 
 ## Fires the current weapon. Called on the owner's peer when "shoot" is pressed.
 ## Override in class scripts (e.g. Medic) to change what the primary fire does.
@@ -500,6 +683,17 @@ func _handle_water_physics(delta) -> bool:
 
 	return true
 
+## Other players' copies: is_crouched arrives from the synchronizer, so lower the head (and its
+## hitbox) and shrink the capsule the same way the owner does. Keeps what you see, what you
+## hit and where the crouching player really is in agreement.
+func _mirror_remote_crouch(delta: float) -> void:
+	%Head.position.y = move_toward(%Head.position.y, -CROUCH_TRANSLATE if is_crouched else 0.0, 7.0 * delta)
+	var h: float = _original_capsule_height - CROUCH_TRANSLATE if is_crouched else _original_capsule_height
+	if $CollisionShape3D.shape.height != h:
+		$CollisionShape3D.shape.height = h
+		$CollisionShape3D.position.y = h / 2
+
+
 ## Standing height of the collision capsule, remembered so crouching can shrink and restore it.
 @onready var _original_capsule_height = $CollisionShape3D.shape.height
 ## Crouching: shrinks the collision capsule by CROUCH_TRANSLATE and lowers the camera.
@@ -627,7 +821,9 @@ func _handle_ground_physics(delta) -> void:
 ## Order each frame: timers -> death checks -> read input -> crouch -> noclip / water /
 ## ground / air movement -> stairs + move_and_slide -> camera smoothing.
 func _physics_process(delta: float) -> void:
-	if !is_multiplayer_authority(): return
+	if !is_multiplayer_authority():
+		_mirror_remote_crouch(delta)
+		return
 	_tick_timers(delta)
 	if is_dead:
 		velocity = Vector3.ZERO
@@ -696,6 +892,11 @@ func play_shoot_effects():
 @rpc("any_peer", "call_local")
 func receive_damage(amount: int = 1, attacker_id: int = 0, weapon := ""):
 	if is_dead: return
+	var health_before := health
+	# Cigarette buff / crash changes how much every hit hurts (at least 1 if it hurt at all).
+	var taken := get_damage_taken_factor() * ability_damage_taken
+	if is_explosion_weapon(weapon): taken *= explosion_damage_taken
+	if taken != 1.0 and amount > 0: amount = maxi(1, roundi(amount * taken))
 	health = maxi(health - amount, 0)   # never below 0
 	died_from_fall = false
 	death_weapon = weapon
@@ -706,6 +907,12 @@ func receive_damage(amount: int = 1, attacker_id: int = 0, weapon := ""):
 		# Remember them, in case we fall to our death soon (see fall_kill).
 		_last_attacker = killer
 		_last_attacked_at = Time.get_ticks_msec() / 1000.0
+		_damage_log[killer] = _last_attacked_at   # for assists
+		# Tell the game mode (on the server) how much damage they really did, for the scoreboard.
+		# health_before - health = what was actually taken (no overkill counted).
+		var gm = get_parent().get("game_mode")
+		if gm and gm.has_method("report_damage"):
+			gm.report_damage.rpc_id(1, killer, health_before - health)
 	# Find the attacker's player node (named after its id) so the HUD can point toward them.
 	var attacker_position = null
 	if killer != 0:
@@ -745,6 +952,7 @@ func _die(killer_id: int) -> void:
 	_end_boost()
 	_end_heal_over_time()
 	_end_poison()
+	_end_smoke()
 	died.emit(killer_id)
 
 
@@ -754,12 +962,14 @@ func respawn() -> void:
 	# Move first, then become solid again, so nothing at the old spot (e.g. a death zone) catches us.
 	var level = get_parent()
 	position = level.get_respawn_position(self) if level.has_method("get_respawn_position") else spawn_position
+	if level.has_method("spawn_yaw"): rotation.y = level.spawn_yaw(position)   # face the middle of the map
 	force_update_transform()   # apply the new position to physics right away
 	_fall_safe_until = Time.get_ticks_msec() / 1000.0 + 0.5   # half a second of fall-kill immunity
 	is_dead = false
 	_end_heal_over_time()
 	_end_poison()
 	_last_attacker = 0
+	_damage_log.clear()
 	health = max_health
 	velocity = Vector3.ZERO
 	if weapon_manager:
@@ -780,6 +990,7 @@ func _tick_timers(delta: float) -> void:
 			_end_boost()
 	_tick_heal_over_time(delta)
 	_tick_poison(delta)
+	_tick_smoke(delta)
 
 
 # --- Controls: keyboard for people, bot brain for bots -----------------------------------------
@@ -826,7 +1037,14 @@ func _set_dead(value: bool) -> void:
 	# The value can be set before the node is in the scene tree (e.g. while spawning), when the
 	# child nodes aren't reachable yet, so skip the visuals then.
 	if !is_inside_tree(): return
-	$WorldModel.visible = !value
+	# The body plays a death fall (and comes back on respawn); the old capsule just hid.
+	var body = $WorldModel.get_node_or_null("Humanoid")
+	if body and body.has_method("play_death"):
+		$WorldModel.visible = true
+		if value: body.play_death()
+		else: body.reset_pose()
+	else:
+		$WorldModel.visible = !value
 	$HeadOriginalPosition.visible = !value
 	$CollisionShape3D.disabled = value or no_clip
 
@@ -839,8 +1057,8 @@ func receive_boost(seconds: float, damage_mult := 2.0, speed_mult := 1.3) -> voi
 	# "any_peer" lets anyone call it, so check by hand that it came from the server (peer 1).
 	# 0 means it was called directly as a normal function, not through the network.
 	if multiplayer.get_remote_sender_id() != 1 and multiplayer.get_remote_sender_id() != 0: return   # only the server
-	damage_multiplier = damage_mult
-	speed_multiplier = speed_mult
+	damage_multiplier = damage_mult * base_damage_multiplier
+	speed_multiplier = speed_mult * base_speed_multiplier
 	_boost_left = seconds
 	status_flags |= STATUS_FIRE   # show the flames effect to everyone
 	boost_started.emit(seconds)
@@ -849,9 +1067,83 @@ func receive_boost(seconds: float, damage_mult := 2.0, speed_mult := 1.3) -> voi
 ## Removes the buff (timer ran out, or we died).
 func _end_boost() -> void:
 	_boost_left = 0.0
-	damage_multiplier = 1.0
-	speed_multiplier = 1.0
+	damage_multiplier = base_damage_multiplier
+	speed_multiplier = base_speed_multiplier
 	status_flags &= ~STATUS_FIRE
+
+
+## Server -> owner: picked up the cigarette pack (pickup.gd). Light up!
+@rpc("any_peer", "call_local", "reliable")
+func receive_cigarettes() -> void:
+	if multiplayer.get_remote_sender_id() != 1 and multiplayer.get_remote_sender_id() != 0: return   # only the server
+	if is_dead: return
+	_crash_damage_left = 0.0
+	_crash_slow_left = 0.0
+	_smoke_left = SMOKE_SECONDS
+	status_flags = (status_flags | STATUS_SMOKING) & ~STATUS_WITHDRAWAL   # everyone sees the cigarette
+	smoke_started.emit(SMOKE_SECONDS)
+
+
+## Smoking or still in the crash? (Then the pack is left for someone else.) Runs on the server,
+## where only the synced status flags are known for other people's players.
+func is_smoke_busy() -> bool:
+	return status_flags & (STATUS_SMOKING | STATUS_WITHDRAWAL) != 0
+
+
+## Movement multiplier from the cigarette (1.0 = no effect).
+func get_smoke_speed_factor() -> float:
+	if _smoke_left > 0.0: return SMOKE_SPEED
+	if _crash_slow_left > 0.0: return CRASH_SPEED
+	return 1.0
+
+
+## Damage taken multiplier from the cigarette (1.0 = no effect).
+func get_damage_taken_factor() -> float:
+	if _smoke_left > 0.0: return SMOKE_DAMAGE_TAKEN
+	if _crash_damage_left > 0.0: return CRASH_DAMAGE_TAKEN
+	return 1.0
+
+
+## For the HUD: ["smoking" | "crash" | "slow" | "", seconds left of that stage].
+func get_smoke_state() -> Array:
+	if _smoke_left > 0.0: return ["smoking", _smoke_left]
+	if _crash_damage_left > 0.0: return ["crash", _crash_damage_left]
+	if _crash_slow_left > 0.0: return ["slow", _crash_slow_left]
+	return ["", 0.0]
+
+
+## Every physics frame on the owner: buff -> crash -> back to normal.
+func _tick_smoke(delta: float) -> void:
+	if _smoke_left > 0.0:
+		_smoke_left -= delta
+		if _smoke_left <= 0.0:
+			# The cigarette is done: the crash starts.
+			_smoke_left = 0.0
+			_crash_damage_left = CRASH_DAMAGE_SECONDS
+			_crash_slow_left = CRASH_SLOW_SECONDS
+			status_flags = (status_flags & ~STATUS_SMOKING) | STATUS_WITHDRAWAL
+		return
+	if _crash_damage_left > 0.0: _crash_damage_left = maxf(_crash_damage_left - delta, 0.0)
+	if _crash_slow_left > 0.0:
+		_crash_slow_left -= delta
+		if _crash_slow_left <= 0.0: _end_smoke()
+
+
+## Host migration: put the cigarette timers back on the new body (owner's peer).
+func restore_smoke(smoke_left: float, crash_damage_left: float, crash_slow_left: float) -> void:
+	_smoke_left = smoke_left
+	_crash_damage_left = crash_damage_left
+	_crash_slow_left = crash_slow_left
+	if _smoke_left > 0.0: status_flags |= STATUS_SMOKING
+	elif _crash_slow_left > 0.0: status_flags |= STATUS_WITHDRAWAL
+
+
+## Clears the cigarette buff and crash (finished, or died).
+func _end_smoke() -> void:
+	_smoke_left = 0.0
+	_crash_damage_left = 0.0
+	_crash_slow_left = 0.0
+	status_flags &= ~(STATUS_SMOKING | STATUS_WITHDRAWAL)
 
 
 ## Explosions push you (runs on your own peer). Added to your current velocity, so a blast
@@ -869,6 +1161,32 @@ func receive_knockback(impulse: Vector3) -> void:
 func receive_ammo(fraction: float) -> void:
 	if weapon_manager:
 		weapon_manager.add_ammo_fraction(fraction)
+
+## Who gets an assist for our death: everyone who hurt us in the last ASSIST_SECONDS,
+## except the killer and ourselves. Called on our own peer when we die.
+func get_assisters(killer_id: int) -> Array:
+	var now := Time.get_ticks_msec() / 1000.0
+	var out := []
+	for id in _damage_log:
+		if id != killer_id and id != combat_id and now - _damage_log[id] <= ASSIST_SECONDS:
+			out.append(id)
+	return out
+
+
+## "I need healing!" - E for people, bot_brain.gd for bots. Shows a call above our head for
+## everyone (only teammates draw it, see teammate_health.gd). Has a short cooldown so it can't be spammed.
+func call_medic() -> void:
+	var now := Time.get_ticks_msec() / 1000.0
+	if is_dead or now < _medic_call_ready_at: return
+	_medic_call_ready_at = now + MEDIC_CALL_COOLDOWN
+	_show_medic_call.rpc()
+
+
+## Every peer: start showing this player's call. (Sent by the player's owner.)
+@rpc("authority", "call_local", "reliable")
+func _show_medic_call() -> void:
+	medic_call_until = Time.get_ticks_msec() / 1000.0 + MEDIC_CALL_SECONDS
+
 
 ## Runs on the healed player's own peer. Call with receive_heal.rpc_id(target.get_multiplayer_authority(), amount).
 ## Used by health pickups and healing weapons. Can't go above max_health.
@@ -921,6 +1239,22 @@ func receive_heal_over_time(total: float, seconds: float, cap: int) -> void:
 	add_heal_over_time(total, seconds, cap)
 
 ## Weapons call this after a hit so the HUD can show hitmarkers / damage numbers.
+## The damage a hit of ours really does: `base` times our buffs, and doubled on a critical hit
+## (crit_chance, Wave Survival). Returns [damage as int, was it a crit]. Weapons call this on
+## our own peer before sending receive_damage.
+func outgoing_damage(base: float) -> Array:
+	var amount := base * damage_multiplier * ability_damage_mult
+	var crit := crit_chance > 0.0 and randf() < crit_chance
+	if crit: amount *= 2.0
+	return [roundi(amount), crit]
+
+
+## Dynamite, death blasts and other explosions (for the Bomber's Blast Resistance).
+static func is_explosion_weapon(weapon: String) -> bool:
+	var w := weapon.to_lower()
+	return w.contains("dynamite") or w.contains("blast") or w.contains("explosion")
+
+
 func report_damage_dealt(amount: int, world_position: Vector3, is_heal := false, is_headshot := false) -> void:
 	damage_dealt.emit(amount, world_position, is_heal, is_headshot)
 

@@ -6,7 +6,9 @@ extends Node
 ##  - strafes and keeps a good distance for its weapon (close with shotguns/melee, further with rifles),
 ##  - reloads, and switches to melee when completely out of ammo,
 ##  - goes for health packs when hurt and ammo crates when low, otherwise roams,
-##  - turns toward whoever shot it, and jumps when stuck.
+##  - turns toward whoever shot it, and chases enemies it just lost sight of,
+##  - walks along navigation paths (walking toward the next corner no matter where it looks),
+##    checks for walls before strafing/backing off, and gets itself unstuck.
 ##
 ## WHERE IT LIVES / WHO RUNS IT
 ##  The level (Scripts/Multiplayer/multiplayer_test_scene.gd, _attach_bot_brain) creates this node
@@ -28,7 +30,15 @@ extends Node
 ##  1. Every 0.25 s "think": choose a target (_find_target) and roll a new random aim mistake.
 ##  2. If there is a target -> _fight (aim, maybe shoot, pick weapon, strafe, keep distance).
 ##     Otherwise -> _roam (walk along a navigation path to a goal: pickup, alert spot or random point).
-##  3. _check_stuck: if we want to move but aren't, jump / change strafe / pick a new goal.
+##  3. _check_stuck: if we want to move but aren't getting anywhere: jump, then back out toward
+##     the most open direction, recompute the path, and after a few tries pick a new goal.
+##
+## HOW IT WALKS
+##  Steering and looking are separate (like a player using WASD and the mouse at the same time):
+##  _steer() turns "I want to go that way" into the right WASD combination for the current facing,
+##  so the bot follows its path exactly even while its view is still turning or it is aiming at
+##  someone. Before strafing or backing up in a fight, _free() casts a short ray that way, so it
+##  doesn't push into walls in corridors and doorways.
 
 ## The three skill levels. Chosen by the host when adding bots.
 enum Difficulty { EASY, NORMAL, HARD }
@@ -71,6 +81,14 @@ var _path := PackedVector3Array()     # navigation path to _goal
 var _path_i := 0                  # index of the next corner of _path we are walking to
 var _path_goal := Vector3.INF     # the goal _path was computed for (INF = no path yet)
 var _repath_left := 0.0           # countdown until we recompute the path (the world/goal may change)
+var _last_seen = null             # where we last saw our target (Vector3 or null) - we go there after losing it
+var _last_seen_left := 0.0        # how much longer we keep chasing _last_seen
+var _progress_pos := Vector3.ZERO # where we were at the last progress check
+var _progress_left := 0.0         # countdown to the next progress check
+var _unstick_dir := Vector3.ZERO  # escape direction while getting unstuck (zero = not unsticking)
+var _unstick_left := 0.0          # how much longer we walk in _unstick_dir
+var _unstick_tries := 0           # unstick attempts for the current goal (too many -> new goal)
+var _goal_unreachable := false    # the last path stopped well short of where we wanted to go
 
 
 ## Hooks up to the body's signals and chooses a first place to walk to.
@@ -78,7 +96,7 @@ func _ready() -> void:
 	# Getting hurt makes the bot look toward the attacker (see _on_damage_taken).
 	player.damage_taken.connect(_on_damage_taken)
 	# After respawning, forget the old fight and choose a fresh goal right away.
-	player.respawned.connect(func(): _target = null; _goal_left = 0.0)
+	player.respawned.connect(func(): _target = null; _goal_left = 0.0; _last_seen = null; _alert_pos = null; _unstick_left = 0.0)
 	_pick_goal()
 
 
@@ -105,10 +123,19 @@ func _physics_process(delta: float) -> void:
 	_think_left -= delta
 	if _think_left <= 0.0:
 		_think_left = 0.25
+		var previous = _target   # untyped: we read .is_dead, which Node3D itself does not have
 		_target = _find_target()
+		# Lost sight of a living enemy (went round a corner, into a building): remember where
+		# we last saw them and go there, instead of forgetting them on the spot.
+		if previous != null and _target == null and is_instance_valid(previous) and !previous.is_dead:
+			_last_seen = previous.global_position
+			_last_seen_left = 5.0
 		# New random aim mistake. tan(angle) turns an angle error into "how far off sideways per
 		# metre of distance"; later this gets multiplied by the distance to the target, so the
 		# miss is the same ANGLE at any range (like a real shaky hand). Vertical error is smaller (0.6).
+		# Badly hurt in a team mode: now and then shout "I need healing!" (E for people).
+		if player.team < 100 and player.health < player.max_health * 0.4 and randf() < 0.05:
+			player.call_medic()
 		var err: float = deg_to_rad(_profile().aim_error)
 		_aim_offset = Vector3(randf_range(-1, 1), randf_range(-0.6, 0.6), randf_range(-1, 1)) * tan(err)
 
@@ -119,6 +146,11 @@ func _physics_process(delta: float) -> void:
 		# Medic bots in team modes: heal a hurt teammate in sight before wandering off.
 		if !_heal_teammate(delta):
 			_roam(delta)
+	# Getting unstuck overrides whatever movement was chosen above (looking/aiming is kept).
+	if _unstick_left > 0.0:
+		_unstick_left -= delta
+		_steer(player.global_position + _unstick_dir)
+		player.bot_sprint = false
 	_check_stuck(delta)
 
 
@@ -129,7 +161,9 @@ func _find_target() -> Node3D:
 	var best: Node3D = null
 	# Start with the view range as the "best distance", so anyone further away is never picked.
 	var best_dist := float(_profile().view_range)
-	for p in level._players():
+	# get_combat_targets = players + e.g. zombies (older levels without it: just players).
+	var candidates: Array = level.get_combat_targets() if level.has_method("get_combat_targets") else level._players()
+	for p in candidates:
 		# Skip ourselves, dead players and teammates (team modes).
 		if p == player or p.is_dead or player.is_teammate(p): continue
 		var d: float = player.global_position.distance_to(p.global_position)
@@ -204,8 +238,31 @@ func _fight(delta: float) -> void:
 	if _strafe_left <= 0.0:
 		_strafe_left = randf_range(0.6, 1.8)
 		_strafe = [-1.0, 1.0, 0.0].pick_random()
-	# y is "backwards" in Input.get_vector style, hence the minus sign for forward.
-	player.bot_move = Vector2(_strafe * 0.85, -forward_amount)
+	# Work out the wanted direction in the world, then let _steer turn it into WASD.
+	var me := player.global_position
+	var flat_to := _target.global_position - me
+	flat_to.y = 0.0
+	var toward := flat_to.normalized() if flat_to.length() > 0.01 else -player.global_basis.z
+	var right := toward.cross(Vector3.UP)          # sideways, 90 degrees to the right of "toward"
+	var want := Vector3.ZERO
+	if forward_amount > 0.0:
+		# Closing in: follow the navigation path toward them, so we go round crates and through
+		# doorways instead of pressing W into whatever is between us.
+		var wp := _next_waypoint(_target.global_position, delta)
+		var to_wp := wp - me
+		to_wp.y = 0.0
+		if to_wp.length() > 0.01: want += to_wp.normalized()
+	elif forward_amount < 0.0 and _free(-toward):
+		want -= toward * 0.7                        # back off, but only if there's room behind us
+	# Strafe only into open space; with a wall on that side, strafe the other way instead.
+	if _strafe != 0.0 and !_free(right * _strafe):
+		_strafe = -_strafe
+	if _strafe != 0.0 and _free(right * _strafe):
+		want += right * _strafe * 0.85
+	if want.length() > 0.01:
+		_steer(me + want, minf(want.length(), 1.0))
+	else:
+		player.bot_move = Vector2.ZERO
 	# Sprint only when far away (sprinting usually hurts accuracy / looks silly up close).
 	player.bot_sprint = dist > preferred + 8.0
 	# Hard bots sometimes hop (about once every 100 frames, ~1.7 s) to dodge shots.
@@ -293,7 +350,8 @@ func _heal_teammate(delta: float) -> bool:
 	var aim_point: Vector3 = _heal_mate.global_position + Vector3.UP * (1.1 + float(dart.bot_dart_lift(dist)))
 	_look_at(aim_point, delta)
 	# Walk toward them if far, otherwise stand and shoot.
-	player.bot_move = Vector2(0, -1) if dist > 18.0 else Vector2.ZERO
+	if dist > 18.0: _steer(_next_waypoint(_heal_mate.global_position, delta))
+	else: player.bot_move = Vector2.ZERO
 	player.bot_sprint = dist > 25.0
 	var forward: Vector3 = -player.camera.global_basis.z
 	var to_mate: Vector3 = (aim_point - player.camera.global_position).normalized()
@@ -341,26 +399,51 @@ func _find_weapon(wm, test: Callable) -> int:
 ## picking a new goal when we arrive or the goal times out.
 func _roam(delta: float) -> void:
 	_alert_left -= delta
+	_last_seen_left -= delta
+	var chasing := false
 	if _alert_pos != null and _alert_left > 0.0:
 		# Someone shot us from out of sight: turn and head that way.
 		_goal = _alert_pos
+		chasing = true
+	elif _last_seen != null and _last_seen_left > 0.0:
+		# An enemy we were fighting ducked out of sight: go to where we last saw them.
+		_goal = _last_seen
+		chasing = true
 	_goal_left -= delta
 	# Distance on the ground only (x/z), so height differences (stairs, slopes) don't matter.
 	var flat_dist := Vector2(_goal.x - player.global_position.x, _goal.z - player.global_position.z).length()
-	if _goal_left <= 0.0 or flat_dist < 2.0:
+	if flat_dist < 2.0:
+		# Arrived: whatever we were chasing isn't here any more.
+		_alert_pos = null
+		_last_seen = null
+		chasing = false
+	if (_goal_left <= 0.0 and !chasing) or flat_dist < 2.0:
 		_pick_goal()
 	var wp := _next_waypoint(_goal, delta)
-	# Look at the next path corner at eye height (so the bot looks straight ahead, not at the floor),
-	# then just walk "forward" - turning the view is what steers the bot, like a player with a mouse.
+	# The navmesh has no way to the goal (e.g. it's on a roof or inside the enemy spawn):
+	# don't walk into a wall trying, choose somewhere else.
+	if _goal_unreachable and !chasing:
+		_pick_goal()
+		wp = _next_waypoint(_goal, delta)
+	# Look at the next path corner at eye height (so the bot looks straight ahead, not at the floor)
+	# and walk toward it. _steer walks straight at the corner even while the view is still turning,
+	# so slow-turning (easy) bots no longer drift wide into walls on corners.
 	_look_at(Vector3(wp.x, player.camera.global_position.y, wp.z), delta)
-	player.bot_move = Vector2(0, -1)
-	player.bot_sprint = true
+	_steer(wp)
+	# Sprint on straight bits; slow down for sharp turns so we don't overshoot doorways.
+	var to_wp := wp - player.global_position
+	to_wp.y = 0.0
+	var facing := -player.global_basis.z
+	player.bot_sprint = to_wp.length() < 0.01 or facing.angle_to(to_wp) < deg_to_rad(50.0)
 
 
 ## Chooses where to walk next: the nearest health pack if hurt (< 40% health), the nearest ammo
 ## crate if low on ammo, otherwise a random reachable point on the navigation mesh.
 func _pick_goal() -> void:
 	_goal_left = randf_range(6.0, 12.0)
+	_unstick_tries = 0
+	_goal_unreachable = false
+	_repath_left = 0.0   # new goal -> new path right away
 	var want := ""
 	if player.health < player.max_health * 0.4: want = "health"
 	elif _low_on_ammo(): want = "ammo"
@@ -371,8 +454,8 @@ func _pick_goal() -> void:
 		var best_d := INF
 		for child in level.game_mode.get_children():
 			if !child.has_method("set_available_local") or !child.available: continue
-			# kind 0 = health pickup, anything else = ammo. Skip the kind we don't want.
-			if (want == "health") != (child.kind == 0): continue
+			# kind 0 = health, 1 = ammo (2 = cigarettes, never a goal). Skip the kind we don't want.
+			if child.kind != (0 if want == "health" else 1): continue
 			var d: float = player.global_position.distance_to(child.global_position)
 			if d < best_d:
 				best_d = d
@@ -380,18 +463,34 @@ func _pick_goal() -> void:
 		if best:
 			_goal = best.global_position
 			return
+	# Objective modes (Capture the Point): most of the time head for the objective so bots
+	# actually fight over it. The game mode decides where (or returns null outside a match).
+	if level.game_mode and level.game_mode.has_method("bot_goal") and randf() < 0.75:
+		var objective = level.game_mode.bot_goal(player)
+		if objective != null:
+			_goal = objective
+			return
 	# Somewhere random we can actually walk to (on the navigation mesh), else anywhere.
 	var map := _nav_map()
 	# Iteration id 0 means the navigation map was never built (level has no NavigationRegion3D).
 	if NavigationServer3D.map_get_iteration_id(map) > 0:
 		# Try up to 8 random navmesh points (navigation layer 1); reject rooftop ones.
-		for i in 8:
+		# Also skip points inside the enemy spawn: its doors never open for us.
+		for i in 12:
 			var p := NavigationServer3D.map_get_random_point(map, 1, false)
-			if p.y < MAX_GOAL_HEIGHT:
+			if p.y < MAX_GOAL_HEIGHT and !_near_enemy_spawn(p):
 				_goal = p
 				return
 	# No navmesh (or only rooftop points found): random spot inside the ARENA rectangle.
 	_goal = Vector3(randf_range(ARENA.position.x, ARENA.end.x), 1.0, randf_range(ARENA.position.y, ARENA.end.y))
+
+
+## True if `p` is within 10 m of one of the other team's spawn points (team modes only).
+func _near_enemy_spawn(p: Vector3) -> bool:
+	if player.team < 0 or player.team > 1 or !level.has_method("get_spawn_points"): return false
+	for s in level.get_spawn_points(["Red", "Blue"][1 - player.team]):
+		if Vector2(s.x - p.x, s.z - p.z).length() < 10.0: return true
+	return false
 
 
 ## The navigation map of the 3D world the bot is in (built from the level's NavigationRegion3D).
@@ -406,16 +505,19 @@ func _next_waypoint(goal: Vector3, delta: float) -> Vector3:
 	_repath_left -= delta
 	# Recompute the path when the goal moved noticeably, or once per second anyway (the bot
 	# may have been pushed off the path, e.g. by strafing in a fight or by an explosion).
-	if _path_goal.distance_to(goal) > 1.5 or _repath_left <= 0.0:
+	# (A moving goal - an enemy we're chasing - repaths at most 4 times a second.)
+	if (_path_goal.distance_to(goal) > 1.5 and _repath_left < 0.75) or _repath_left <= 0.0:
 		_repath_left = 1.0
 		_path_goal = goal
 		# `true` = optimise the path (string-pulling), giving straight lines between corners.
 		_path = NavigationServer3D.map_get_path(_nav_map(), player.global_position, goal, true)
 		_path_i = 0
+		# If the path ends far from the goal, the goal can't be reached on foot.
+		_goal_unreachable = _path.size() > 0 and Vector2(_path[-1].x - goal.x, _path[-1].z - goal.z).length() > 3.0
 	# Skip every corner we are already within 0.9 m of (measured on the ground plane).
 	while _path_i < _path.size():
 		var p: Vector3 = _path[_path_i]
-		if Vector2(p.x - player.global_position.x, p.z - player.global_position.z).length() < 0.9:
+		if Vector2(p.x - player.global_position.x, p.z - player.global_position.z).length() < 1.0:
 			_path_i += 1
 		else:
 			return p
@@ -464,22 +566,92 @@ func _look_at(point: Vector3, delta: float) -> void:
 	player.camera.rotation.x = clampf(lerp_angle(player.camera.rotation.x, pitch, t), deg_to_rad(-89), deg_to_rad(89))
 
 
-## Detects "walking into a wall": we are pressing a direction but barely moving while on the floor.
-## After 0.6 s: jump and reverse the strafe. After 1.5 s: give up on the goal and choose a new one.
+## Detects being stuck, in two ways:
+##  - pressing a direction but standing still on the floor (walked into a wall or a crate):
+##    after 0.35 s jump (gets over small ledges), after 0.8 s back out (see _start_unstick);
+##  - moving, but getting nowhere (sliding along a wall, wedged in a corner, circling a pillar):
+##    while roaming, if we covered less than 1.5 m in 2.5 s, back out too.
+## Three back-outs for the same goal -> give up on it and choose another.
 func _check_stuck(delta: float) -> void:
 	var bot_move: Vector2 = player.bot_move
 	var trying: bool = bot_move.length() > 0.5
 	# Horizontal speed only; falling/jumping speed doesn't count as "moving".
 	var moving: bool = Vector2(player.velocity.x, player.velocity.z).length() > 1.0
-	if trying and !moving and player.is_on_floor():
+	if trying and !moving and player.is_on_floor() and _unstick_left <= 0.0:
 		_stuck_for += delta
-		if _stuck_for > 0.6:
+		if _stuck_for > 0.35 and _stuck_for - delta <= 0.35:
 			player.bot_jump = true
-			# Flip strafe direction (or start strafing right if we weren't strafing).
-			_strafe = -_strafe if _strafe != 0.0 else 1.0
-			if _stuck_for > 1.5:
-				_pick_goal()
-				_repath_left = 0.0   # force a new path on the next frame
-				_stuck_for = 0.0
+		if _stuck_for > 0.8:
+			_stuck_for = 0.0
+			_start_unstick()
 	else:
 		_stuck_for = 0.0
+
+	# Progress check (roaming only - in a fight, strafing on the spot is normal).
+	_progress_left -= delta
+	if _progress_left <= 0.0:
+		var moved := Vector2(player.global_position.x - _progress_pos.x, player.global_position.z - _progress_pos.z).length()
+		if trying and _target == null and _unstick_left <= 0.0 and moved < 1.5 and player.is_on_floor():
+			_start_unstick()
+		_progress_pos = player.global_position
+		_progress_left = 2.5
+
+
+## Backs out of a stuck spot: walks for 0.7 s toward the most open direction around us (8 short
+## rays, the longest free one wins), then a new path is computed from wherever we end up.
+func _start_unstick() -> void:
+	_unstick_tries += 1
+	if _unstick_tries > 3:
+		_pick_goal()                 # this goal just isn't working out
+		_last_seen = null
+		_alert_pos = null
+	var best_dir := -player.global_basis.z
+	var best_len := -1.0
+	var start := randi() % 8         # random first direction, so ties don't always pick the same way
+	for k in 8:
+		var a := TAU * float((start + k) % 8) / 8.0
+		var dir := Vector3(sin(a), 0.0, cos(a))
+		var free_len := _free_distance(dir, 4.0)
+		if free_len > best_len + 0.25:
+			best_len = free_len
+			best_dir = dir
+	_unstick_dir = best_dir
+	_unstick_left = 0.7
+	_repath_left = 0.0
+	player.bot_jump = true
+
+
+## Sets bot_move so the bot walks toward `point`, whatever way it is facing. `amount` 0..1 is
+## how hard to "press" (1 = full speed). The world direction is turned into the body's own
+## axes (x = right, z = back), which is exactly what bot_move / the WASD vector means.
+func _steer(point: Vector3, amount := 1.0) -> void:
+	var dir := point - player.global_position
+	dir.y = 0.0
+	if dir.length() < 0.05:
+		player.bot_move = Vector2.ZERO
+		return
+	var local: Vector3 = player.global_basis.orthonormalized().inverse() * (dir.normalized() * amount)
+	player.bot_move = Vector2(local.x, local.z)
+
+
+## True if there's at least `dist` metres of free space in world direction `dir` (knee height).
+func _free(dir: Vector3, dist := 1.3) -> bool:
+	return _free_distance(dir, dist) >= dist
+
+
+## How far (up to `dist`) we could walk in `dir` before hitting the world. The ray is cast at
+## knee height, so floor bumps and stairs don't count; also counts a missing floor (a ledge) as blocked.
+func _free_distance(dir: Vector3, dist: float) -> float:
+	var flat := Vector3(dir.x, 0.0, dir.z)
+	if flat.length() < 0.001: return dist
+	flat = flat.normalized()
+	var space := player.get_world_3d().direct_space_state
+	var from := player.global_position + Vector3.UP * 0.6
+	var q := PhysicsRayQueryParameters3D.create(from, from + flat * dist, 0b01, [player.get_rid()])
+	var hit := space.intersect_ray(q)
+	var free_len: float = dist if hit.is_empty() else from.distance_to(hit.position)
+	# Ledge check: is there floor (within 2.5 m down) just before where we'd stop?
+	var probe := from + flat * maxf(free_len - 0.3, 0.0)
+	var down := PhysicsRayQueryParameters3D.create(probe, probe + Vector3.DOWN * 3.1, 0b01, [player.get_rid()])
+	if space.intersect_ray(down).is_empty(): return minf(free_len, 0.5)
+	return free_len

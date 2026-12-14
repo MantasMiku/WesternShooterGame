@@ -5,6 +5,8 @@ extends Control
 ##  2. Medic only: every teammate below `critical_fraction` of their health gets a red cross
 ##     floating over their head, even through walls, so the Medic knows who needs healing.
 ##     It pulses faster and turns brighter red the lower they are.
+##  3. Everyone: a teammate who pressed E ("I need healing!") gets a speech bubble over their
+##     head for a few seconds, visible through walls. Your own call shows a note at the bottom.
 ##
 ## Created in code by hud.gd (no .tscn) and drawn with _draw() every frame. Purely visual and
 ## local: health is already synced to every peer by the MultiplayerSynchronizer, so we just read it.
@@ -57,13 +59,15 @@ func _process(delta: float) -> void:
 
 
 ## True when there is a living local player with a camera to work with.
+## is_inside_tree(): after a class change the old body is taken out of the level a frame before
+## the new one is bound here; it still "exists" (is_instance_valid) but has no world to raycast in.
 func _valid() -> bool:
-	return player != null and is_instance_valid(player) and !player.is_dead and player.camera != null
+	return player != null and is_instance_valid(player) and player.is_inside_tree() and !player.is_dead and player.camera != null
 
 
 ## True if `other` is a living teammate (never yourself, never in free-for-all).
 func _is_mate(other) -> bool:
-	return other != null and is_instance_valid(other) and other != player and other.get("team") != null \
+	return other != null and is_instance_valid(other) and other is CharacterBody3D and other != player and other.get("team") != null \
 		and player.team < 100 and player.is_teammate(other) and !other.is_dead
 
 
@@ -80,9 +84,44 @@ func _teammate_under_crosshair() -> Node3D:
 
 
 func _draw() -> void:
+	# The teammate we were hovering may have left, switched class or been swapped out in a host
+	# migration since the last frame: passing a freed node on would be a script error.
+	if !is_instance_valid(_hovered): _hovered = null
 	if !_valid(): return
 	if player is Medic: _draw_critical_markers(_hovered)
 	if _hovered and _is_mate(_hovered): _draw_hover_card(_hovered)
+	_draw_medic_calls()
+
+
+# --- "I need healing!" calls -------------------------------------------------------------------
+
+## A bubble over every teammate who called for a Medic (through walls), and a note for your own call.
+func _draw_medic_calls() -> void:
+	var now := Time.get_ticks_msec() / 1000.0
+	var font := get_theme_default_font()
+	if player.medic_call_until > now:
+		_text(font, "You called for a Medic!", Vector2(size.x * 0.5, size.y - 150.0), 18, HP_RED)
+	var cam: Camera3D = player.camera
+	var level := player.get_parent()
+	if level == null or !level.has_method("_players"): return
+	for mate in level._players():
+		if !_is_mate(mate) or mate.medic_call_until <= now: continue
+		var head: Vector3 = mate.global_position + Vector3.UP * 2.9
+		if cam.is_position_behind(head): continue
+		var p := cam.unproject_position(head)
+		var pulse := 0.5 + 0.5 * sin(_t * 8.0)
+		# Speech bubble: dark rounded box with a red cross and the text, and a little tail.
+		var label := "I need healing!"
+		var w := font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x + 44.0
+		var box := Rect2(p.x - w * 0.5, p.y - 30.0, w, 26.0)
+		draw_rect(box, Color(0.08, 0.04, 0.02, 0.85))
+		draw_rect(box, Color(HP_RED, 0.6 + 0.4 * pulse), false, 2.0)
+		draw_colored_polygon(PackedVector2Array([Vector2(p.x - 6, box.end.y), Vector2(p.x + 6, box.end.y), Vector2(p.x, box.end.y + 8)]), Color(0.08, 0.04, 0.02, 0.85))
+		var cx := box.position.x + 16.0
+		var cy := box.position.y + 13.0
+		draw_rect(Rect2(cx - 7, cy - 2.5, 14, 5), HP_RED)
+		draw_rect(Rect2(cx - 2.5, cy - 7, 5, 14), HP_RED)
+		draw_string(font, Vector2(box.position.x + 30.0, cy + 5.0), label, HORIZONTAL_ALIGNMENT_LEFT, -1, 15, TEXT)
 
 
 # --- Hover card ---------------------------------------------------------------------------

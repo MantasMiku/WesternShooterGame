@@ -1,0 +1,9 @@
+[gd_resource type="StandardMaterial3D" format=3 uid="uid://dc6je3koly21u"]
+
+[ext_resource type="Texture2D" uid="uid://dpufwh3xaxqnq" path="res://TrenchBrooms/textures/{str_grating3.png" id="1_8bi1s"]
+
+[resource]
+transparency = 1
+albedo_texture = ExtResource("1_8bi1s")
+metallic_specular = 0.0
+texture_filter = 2

@@ -1,0 +1,8 @@
+[gd_resource type="StandardMaterial3D" format=3 uid="uid://bkojvt35g727l"]
+
+[ext_resource type="Texture2D" uid="uid://bal3droe0qbil" path="res://TrenchBrooms/textures/isle_water1a.png" id="1_hurhe"]
+
+[resource]
+albedo_texture = ExtResource("1_hurhe")
+metallic_specular = 0.0
+texture_filter = 2

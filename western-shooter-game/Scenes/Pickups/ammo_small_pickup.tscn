@@ -1,0 +1,29 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://Scenes/Pickups/pickup.gd" id="1_pickup"]
+[ext_resource type="Script" path="res://Scripts/Effects/outline.gd" id="2_outline"]
+[ext_resource type="PackedScene" path="res://models/PSXAmmoBoxes/12g/12g_Green_240.fbx" id="m0"]
+
+[sub_resource type="SphereShape3D" id="SphereShape3D_area"]
+radius = 0.9
+
+[node name="AmmoSmallPickup" type="Area3D"]
+collision_layer = 0
+collision_mask = 2
+script = ExtResource("1_pickup")
+kind = 1
+amount = 0.25
+respawn_seconds = 12.0
+
+[node name="Shape" type="CollisionShape3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.5, 0)
+shape = SubResource("SphereShape3D_area")
+
+[node name="Visual" type="Node3D" parent="."]
+transform = Transform3D(1.4, 0, 0, 0, 1.4, 0, 0, 0, 1.4, 0, 0.12, 0)
+
+[node name="Shells" parent="Visual" instance=ExtResource("m0")]
+transform = Transform3D(0.75, 0, 0, 0, 0.75, 0, 0, 0, 0.75, 0.125, 0, -0.025)
+
+[node name="Outline" type="Node" parent="."]
+script = ExtResource("2_outline")

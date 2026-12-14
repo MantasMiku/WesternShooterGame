@@ -1,0 +1,63 @@
+[gd_scene format=3 uid="uid://cvjy5gpuiunvm"]
+
+[ext_resource type="Script" uid="uid://dhy3tg502rh2l" path="res://Scenes/Pickups/pickup.gd" id="1_pickup"]
+[ext_resource type="Script" uid="uid://drgrnx4mhm4dr" path="res://Scripts/Effects/outline.gd" id="2_outline"]
+[ext_resource type="PackedScene" uid="uid://pa48adjbnfw0" path="res://models/PSXCigarette Pack[FIXED]/CigarettePack/CigarettePacks/PackCigarettesStandardOpenPulled.fbx" id="m0"]
+
+[sub_resource type="SphereShape3D" id="SphereShape3D_area"]
+radius = 0.9
+
+[sub_resource type="StandardMaterial3D" id="Mat_smoke"]
+transparency = 1
+shading_mode = 0
+vertex_color_use_as_albedo = true
+
+[sub_resource type="SphereMesh" id="SphereMesh_smoke"]
+material = SubResource("Mat_smoke")
+radius = 0.05
+height = 0.1
+radial_segments = 6
+rings = 3
+
+[sub_resource type="Curve" id="Curve_smoke"]
+_data = [Vector2(0, 0.4), 0.0, 0.0, 0, 0, Vector2(1, 1), 0.0, 0.0, 0, 0]
+point_count = 2
+
+[sub_resource type="Gradient" id="Gradient_smoke"]
+offsets = PackedFloat32Array(0, 0.3, 1)
+colors = PackedColorArray(0.8, 0.8, 0.8, 0, 0.75, 0.75, 0.75, 0.35, 0.6, 0.6, 0.6, 0)
+
+[node name="CigarettesPickup" type="Area3D" unique_id=280967530]
+collision_layer = 0
+collision_mask = 2
+script = ExtResource("1_pickup")
+kind = 2
+auto_respawn = false
+respawn_seconds = 60.0
+
+[node name="Shape" type="CollisionShape3D" parent="." unique_id=336939394]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.5, 0)
+shape = SubResource("SphereShape3D_area")
+
+[node name="Visual" type="Node3D" parent="." unique_id=1659948226]
+transform = Transform3D(1.4, 0, 0, 0, 1.4, 0, 0, 0, 1.4, 0, 0.12, 0)
+
+[node name="Pack" parent="Visual" unique_id=1334883107 instance=ExtResource("m0")]
+transform = Transform3D(0.32, 0, 0, 0, 0.32, 0, 0, 0, 0.32, 0.005, -0.073, -0.293)
+
+[node name="Wisp" type="CPUParticles3D" parent="Visual" unique_id=244994086]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.42, 0)
+cast_shadow = 0
+amount = 10
+lifetime = 2.2
+mesh = SubResource("SphereMesh_smoke")
+direction = Vector3(0, 1, 0)
+spread = 12.0
+gravity = Vector3(0.15, 0.25, 0)
+initial_velocity_min = 0.15
+initial_velocity_max = 0.3
+scale_amount_curve = SubResource("Curve_smoke")
+color_ramp = SubResource("Gradient_smoke")
+
+[node name="Outline" type="Node" parent="." unique_id=685939488]
+script = ExtResource("2_outline")

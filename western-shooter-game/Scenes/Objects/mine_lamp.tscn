@@ -1,0 +1,46 @@
+[gd_scene format=3 uid="uid://8dspubw5rp3h"]
+
+[ext_resource type="Script" uid="uid://dk7t6uokw1lc" path="res://Scenes/Objects/mine_lamp.gd" id="1_script"]
+[ext_resource type="ArrayMesh" path="res://models/Mines/MineLamp/mine_lamp_mesh.tres" id="2_mesh"]
+[ext_resource type="Material" path="res://models/Mines/MineLamp/mine_lamp_material.tres" id="3_glass"]
+
+[sub_resource type="StandardMaterial3D" id="PipeMaterial"]
+albedo_color = Color(0.32, 0.22, 0.17, 1)
+metallic = 0.6
+roughness = 0.75
+
+[sub_resource type="CylinderMesh" id="PipeMesh"]
+resource_local_to_scene = true
+material = SubResource("PipeMaterial")
+top_radius = 0.018
+bottom_radius = 0.018
+height = 0.6
+radial_segments = 8
+rings = 1
+
+[node name="MineLamp" type="Node3D" unique_id=819873821]
+script = ExtResource("1_script")
+
+[node name="Pipe" type="MeshInstance3D" parent="." unique_id=667861787]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.3, 0)
+cast_shadow = 0
+mesh = SubResource("PipeMesh")
+
+[node name="Lamp" type="MeshInstance3D" parent="." unique_id=1304407663]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.6, 0)
+material_override = ExtResource("3_glass")
+cast_shadow = 0
+mesh = ExtResource("2_mesh")
+
+[node name="Light" type="OmniLight3D" parent="." unique_id=620758544]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.8, 0)
+layers = 131073
+light_color = Color(1, 0.72, 0.45, 1)
+light_energy = 1.3
+shadow_enabled = true
+shadow_bias = 0.05
+distance_fade_enabled = true
+distance_fade_begin = 35.0
+distance_fade_shadow = 20.0
+distance_fade_length = 8.0
+omni_range = 9.0

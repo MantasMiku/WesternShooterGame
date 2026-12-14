@@ -1,0 +1,45 @@
+link tops: 0
+doors: 6  prices [0, 1500, 2000, 1000, 2500, 3500]
+  door centre (-4.0, 1.5, 0.0) parts 2
+  door centre (-66.875, 12.0, -34.0) parts 1
+  door centre (-80.0, 30.0, 35.375) parts 1
+  door centre (-3.875, 23.0, 28.0) parts 1
+  door centre (-97.875, 63.5, 18.0) parts 1
+  door centre (-154.125, 77.5, 18.0) parts 1
+spawn markers: ["DeadEndWest", "DeadEndNorth", "DeadEndUpper", "DeadEndNiche", "DeadEndUpper2", "DeadEndUpper3", "DeadEndUpper4", "DeadEndSideRoom", "DeadEndArena1", "DeadEndArena2", "DeadEndArena3", "DeadEndArena4", "DeadEndArena5", "DeadEndArena6", "DeadEndArena7", "DeadEndArena8"]
+path R2: on_mesh=(-51.6, 0.5, -30.8) miss=0.00 len=74.5
+path R5: on_mesh=(-75.4, 20.0, -1.0) miss=0.00 len=202.3
+path R19: on_mesh=(0.5, 21.5, 13.2) miss=0.00 len=549.9
+path corrW: on_mesh=(-38.0, 28.5, 15.0) miss=0.00 len=629.0
+path sideroom: on_mesh=(-54.7, 28.5, 18.4) miss=0.00 len=650.7
+path R6: on_mesh=(-18.4, 34.0, 14.2) miss=6.34 len=444.0
+path R7: on_mesh=(-62.8, 44.7, 14.9) miss=0.00 len=803.1
+path bridge: on_mesh=(-120.5, 66.9, 18.0) miss=0.00 len=904.6
+path arena: on_mesh=(-191.3, 75.5, 8.0) miss=0.00 len=979.1
+spawn DeadEndWest: snap 0.50  reaches start: true
+spawn DeadEndNorth: snap 0.50  reaches start: true
+spawn DeadEndUpper: snap 0.54  reaches start: true
+spawn DeadEndNiche: snap 0.50  reaches start: true
+spawn DeadEndUpper2: snap 0.50  reaches start: true
+spawn DeadEndUpper3: snap 0.50  reaches start: true
+spawn DeadEndUpper4: snap 0.50  reaches start: true
+spawn DeadEndSideRoom: snap 0.50  reaches start: true
+spawn DeadEndArena1: snap 0.50  reaches start: true
+spawn DeadEndArena2: snap 0.50  reaches start: true
+spawn DeadEndArena3: snap 0.50  reaches start: true
+spawn DeadEndArena4: snap 0.50  reaches start: true
+spawn DeadEndArena5: snap 0.50  reaches start: true
+spawn DeadEndArena6: snap 0.50  reaches start: true
+spawn DeadEndArena7: snap 0.50  reaches start: true
+spawn DeadEndArena8: snap 0.50  reaches start: true
+near start -> { "DeadEndWest": 25, "DeadEndNiche": 12, "DeadEndNorth": 3 }
+near hall -> { "DeadEndNorth": 9, "DeadEndWest": 15, "DeadEndNiche": 16 }
+near upperR5 -> { "DeadEndUpper2": 22, "DeadEndUpper": 12, "DeadEndNorth": 6 }
+near corridor -> { "DeadEndSideRoom": 6, "DeadEndUpper4": 12, "DeadEndUpper3": 22 }
+near arena -> { "DeadEndArena6": 24, "DeadEndArena1": 11, "DeadEndArena5": 5 }
+doors shut, player in arena -> { "DeadEndWest": 13, "DeadEndNiche": 17 }
+terminals: 2
+  Terminal_ComputerUpper at (-56.5, 28.0, 59.1) facing (0.0, 0.0, 1.0)
+  Terminal_ComputerSpawn at (-18.0, 0.0, 0.0) facing (1.0, 0.0, 0.0)
+after buying: money 50 mag 2 (expect 800-250-500=50, mag 2)
+buying away from terminal: rate 0 (expect 0)

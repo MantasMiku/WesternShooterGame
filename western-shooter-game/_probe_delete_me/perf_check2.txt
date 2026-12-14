@@ -1,0 +1,56 @@
+map mesh: 18 surfaces, 37706 vertices, 18688 triangles, AABB [P: (-229.0, -24.0, -60.0), S: (247.0, 106.0, 132.0)]
+collision shapes: 1629, omni lights: 29 (4 with shadows), fog volumes: 6
+env: vol fog true ssao true glow true ssr false sdfgi false, shadow atlas 4096
+
+== baseline per view
+start room           fps 500 | frame 2.00 ms | GPU 1.59 ms | render-CPU 0.66 ms | draws 585 | prims 549k | objs 765 | physics 0.56 ms | process 4.07 ms
+hall (from balcony)  fps 415 | frame 2.41 ms | GPU 1.44 ms | render-CPU 0.84 ms | draws 946 | prims 890k | objs 1138 | physics 0.54 ms | process 5.03 ms
+big room / void      fps 662 | frame 1.51 ms | GPU 1.12 ms | render-CPU 0.51 ms | draws 245 | prims 210k | objs 425 | physics 0.46 ms | process 2.54 ms
+walkway              fps 714 | frame 1.40 ms | GPU 0.81 ms | render-CPU 0.48 ms | draws 179 | prims 100k | objs 362 | physics 8.09 ms | process 9.37 ms
+far area (x -120)    fps 748 | frame 1.34 ms | GPU 0.73 ms | render-CPU 0.43 ms | draws 127 | prims 98k | objs 307 | physics 0.83 ms | process 2.04 ms
+shadowed lamps now: 8, occluders: 1
+
+== during a wave, 26 zombies alive
+hall, wave           fps 267 | frame 3.74 ms | GPU 1.59 ms | render-CPU 1.09 ms | draws 1430 | prims 1200k | objs 1553 | physics 1.84 ms | process 5.75 ms
+
+== physics spikes (>5 ms)
+walkway t=18.00 physics 15.6 ms
+walkway t=18.00 physics 15.6 ms
+walkway t=18.00 physics 15.6 ms
+walkway t=18.00 physics 15.6 ms
+walkway t=18.01 physics 15.6 ms
+walkway t=18.01 physics 15.6 ms
+walkway t=18.01 physics 15.6 ms
+walkway t=18.01 physics 15.6 ms
+walkway t=18.01 physics 15.6 ms
+walkway t=18.01 physics 15.6 ms
+walkway t=18.02 physics 15.6 ms
+walkway t=18.02 physics 15.6 ms
+walkway t=18.02 physics 15.6 ms
+walkway t=18.02 physics 15.6 ms
+walkway t=18.02 physics 15.6 ms
+walkway t=18.02 physics 15.6 ms
+walkway t=18.02 physics 15.6 ms
+walkway t=18.03 physics 15.6 ms
+walkway t=18.03 physics 15.6 ms
+walkway t=18.03 physics 15.6 ms
+walkway t=18.03 physics 15.6 ms
+walkway t=18.03 physics 15.6 ms
+walkway t=18.03 physics 15.6 ms
+walkway t=18.03 physics 15.6 ms
+walkway t=18.04 physics 15.6 ms
+walkway t=18.04 physics 15.6 ms
+walkway t=18.04 physics 15.6 ms
+walkway t=18.04 physics 15.6 ms
+walkway t=18.04 physics 15.6 ms
+walkway t=18.04 physics 15.6 ms
+walkway t=18.04 physics 15.6 ms
+walkway t=18.05 physics 15.6 ms
+walkway t=18.05 physics 15.6 ms
+walkway t=18.05 physics 15.6 ms
+walkway t=18.05 physics 15.6 ms
+walkway t=18.05 physics 15.6 ms
+walkway t=18.05 physics 15.6 ms
+walkway t=18.05 physics 15.6 ms
+walkway t=18.05 physics 15.6 ms
+walkway t=18.06 physics 15.6 ms

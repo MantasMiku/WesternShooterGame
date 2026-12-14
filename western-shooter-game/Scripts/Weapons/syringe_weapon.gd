@@ -50,7 +50,11 @@ const HealDart = preload("res://Scripts/Weapons/heal_dart.gd")
 @export var dart_poison_seconds := 3.0
 @export var dart_speed := 38.0         ## m/s when it leaves the hand.
 @export var dart_gravity := 6.0        ## How fast it drops (m/s per second). Real gravity is 9.8.
-@export var dart_radius := 0.3         ## Size of the hit ball (bigger = easier to hit teammates).
+@export var dart_radius := 0.3         ## Size of the hit ball against walls and enemies.
+## Teammates are much easier to hit: a dart that passes within this many metres of a
+## teammate's body (centre line, feet to head) heals them. A normal hit is about 0.8 m
+## (0.5 body + 0.3 dart), so 1.4 makes allies roughly twice as wide. Enemies still need a real hit.
+@export var dart_ally_radius := 1.4
 @export var dart_lifetime := 2.0       ## Seconds before a dart that hit nothing disappears.
 
 var ammo := 0                          ## Doses (Death Match) or loaded darts (team modes).

@@ -3,6 +3,8 @@ extends Node3D
 ##  - ON FIRE: flames + flickering orange light (Death Match underdog boost: double damage).
 ##  - HEALING: green sparkles rising (the Medic's heal-over-time / overheal).
 ##  - POISONED: sickly purple bubbles drifting up and dripping off the body (Medic's dart on an enemy).
+##  - SMOKING: a lit cigarette in the mouth with a glowing tip and a smoke trail (cigarette pack).
+##  - WITHDRAWAL: grey coughing puffs from the mouth (the crash after the cigarette).
 ## Hidden from the player's own camera (like the body), so it never blocks your view.
 ##
 ## Created by player_controller.gd as a child of the player. The player's `status_flags` integer
@@ -12,12 +14,27 @@ extends Node3D
 
 ## Colour of the flickering light while burning (warm orange).
 const FIRE_LIGHT := Color(1.0, 0.5, 0.15)
+const CIGARETTE_MODEL := preload("res://models/PSXCigarette Pack[FIXED]/CigarettePack/Cigarettes/CigaretteFull.fbx")
+## Where the cigarette sits relative to the body's "Neck" joint (humanoid_model.gd): the head box
+## is centred 0.15 m above the neck and its face is 0.125 m in front (-Z), so this is the mouth,
+## a little to the right. Pointing forward and drooping slightly, 0.075 scale = ~8 cm long.
+const CIG_MOUTH := Vector3(0.035, 0.085, -0.12)
+const CIG_PITCH_DEG := -100.0
+const CIG_SCALE := 0.075
+const CIG_LENGTH := 0.09
 
 var fire: CPUParticles3D     ## Big flame blobs around the body.
 var embers: CPUParticles3D   ## A few small, fast sparks flying higher than the flames.
 var light: OmniLight3D       ## Orange point light that lights up the surroundings while burning.
 var heal: CPUParticles3D     ## Green sparkles rising from the feet while healing.
 var poison: CPUParticles3D   ## Purple bubbles around the body while poisoned.
+var cig_root: Node3D         ## Follows the head; holds the cigarette, its ember and the smoke.
+var cig_model: Node3D        ## The cigarette mesh (only while smoking).
+var ember: MeshInstance3D    ## Glowing tip.
+var smoke: CPUParticles3D    ## Thin smoke rising from the tip.
+var cough: CPUParticles3D    ## Grey puffs in front of the mouth during the crash.
+var _neck: Node3D            # the body's head joint (null on a dedicated server: no body is built)
+var _hidden_layer := 0       # own player: render layer the first-person camera skips
 var _t := 0.0                # time counter for the light flicker
 
 
@@ -47,7 +64,50 @@ func _ready() -> void:
 	light.position = Vector3(0, 1.2, 0)
 	light.visible = false
 	for n in [fire, embers, heal, poison, light]: add_child(n)
+	_build_cigarette()
 	set_status(0)
+
+
+## The cigarette, its glowing tip, the smoke from the tip and the coughing puffs.
+func _build_cigarette() -> void:
+	cig_root = Node3D.new()
+	cig_root.name = "Cigarette"
+	cig_root.visible = false
+	add_child(cig_root)
+	var dir := Vector3(0, cos(deg_to_rad(CIG_PITCH_DEG)), sin(deg_to_rad(CIG_PITCH_DEG)))   # model's +Y after the tilt
+	cig_model = CIGARETTE_MODEL.instantiate()
+	cig_model.transform = Transform3D(Basis(Vector3.RIGHT, deg_to_rad(CIG_PITCH_DEG)).scaled(Vector3.ONE * CIG_SCALE), CIG_MOUTH)
+	cig_root.add_child(cig_model)
+	ember = MeshInstance3D.new()
+	var em := SphereMesh.new()
+	em.radius = 0.008
+	em.height = 0.016
+	em.radial_segments = 6
+	em.rings = 3
+	var emat := StandardMaterial3D.new()
+	emat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	emat.albedo_color = Color(1.0, 0.45, 0.1)
+	em.material = emat
+	ember.mesh = em
+	ember.position = CIG_MOUTH + dir * CIG_LENGTH
+	cig_root.add_child(ember)
+	# Smoke: slow grey blobs that rise and spread, left behind in the world as the player moves.
+	smoke = _make_particles(18, 2.0, [Color(0.85, 0.85, 0.85, 0.0), Color(0.8, 0.8, 0.8, 0.32), Color(0.65, 0.65, 0.65, 0.0)], 0.03, Vector3(0, 0.35, 0), 0.05, 0.15)
+	var grow := Curve.new()
+	grow.add_point(Vector2(0, 0.5))
+	grow.add_point(Vector2(1, 2.2))
+	smoke.scale_amount_curve = grow
+	smoke.position = ember.position
+	cig_root.add_child(smoke)
+	# Cough: short bursts of puffs blown forward out of the mouth.
+	cough = _make_particles(10, 0.9, [Color(0.8, 0.8, 0.8, 0.55), Color(0.6, 0.6, 0.6, 0.0)], 0.04, Vector3(0, 0.4, 0), 0.6, 1.2)
+	cough.scale_amount_curve = grow
+	cough.local_coords = false
+	cough.explosiveness = 0.8
+	cough.direction = Vector3(0, 0, -1)   # forward out of the mouth (local -Z of the head)
+	cough.spread = 25.0
+	cough.position = CIG_MOUTH
+	cig_root.add_child(cough)
 
 
 ## Bits: 1 = on fire, 2 = healing, 4 = poisoned.
@@ -61,20 +121,38 @@ func set_status(flags: int) -> void:
 	light.visible = burning
 	heal.emitting = flags & 2 != 0
 	poison.emitting = flags & 4 != 0
+	var smoking := flags & 8 != 0
+	var withdrawal := flags & 16 != 0
+	cig_root.visible = smoking or withdrawal
+	cig_model.visible = smoking
+	ember.visible = smoking
+	smoke.emitting = smoking
+	cough.emitting = withdrawal
 
 
 ## Hide everything from one camera by moving it to a render layer that camera doesn't draw.
 ## The player calls this on its own (local) copy with the "own body" layer that the first-person
 ## camera excludes - other players' cameras still see the effects.
 func hide_from_layer(layer_bit: int) -> void:
-	for n in [fire, embers, heal, poison]: n.layers = layer_bit
+	_hidden_layer = layer_bit
+	for n in [fire, embers, heal, poison, ember, smoke, cough]: n.layers = layer_bit
+	for g in cig_model.find_children("*", "GeometryInstance3D", true, false): g.layers = layer_bit
 	# Lights use a cull mask instead of layers: remove that bit so the light doesn't affect
 	# objects on that layer (e.g. your own body glowing orange right in front of the camera).
 	light.light_cull_mask &= ~layer_bit
 
 
-## Makes the fire light flicker while it's on.
+## Makes the fire light flicker while it's on, and keeps the cigarette on the head.
 func _process(delta: float) -> void:
+	if cig_root.visible:
+		if _neck == null or !is_instance_valid(_neck):
+			var body := get_parent().get_node_or_null("WorldModel")
+			_neck = body.find_child("Neck", true, false) if body else null
+		if _neck:
+			cig_root.global_transform = _neck.global_transform
+			# The tip glows brighter now and then, like someone taking a drag.
+			ember.scale = Vector3.ONE * (1.0 + 0.35 * maxf(sin(_t * 1.3), 0.0))
+		_t += delta
 	if light.visible:
 		_t += delta
 		# Two sine waves at different speeds added together don't line up into a simple repeating

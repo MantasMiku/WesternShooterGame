@@ -1,0 +1,5 @@
+res://models/RetroModelPack/Tv/Tv.fbx aabb pos=(-0.720517, -0.669792, -0.902201) size=(1.440533, 1.193499, 1.37516)
+  mesh Cube_001 surf=1 mat=Material.001 (res://models/RetroModelPack/Tv/Tv.fbx::StandardMaterial3D_q2t32):<StandardMaterial3D#-9223372002595699224> tex=<Object#null> xform=[X: (1.0, 0.0, 0.0), Y: (0.0, 1.0, -0.0), Z: (0.0, 0.0, 1.0), O: (0.0, 0.0, 0.0)]
+res://models/RetroModelPack/Tabel/Tabel.fbx aabb pos=(2.155033, -0.707811, -1.273126) size=(1.686497, 1.306496, 2.546992)
+  mesh Cube_001 surf=1 mat=Tabel.001 (res://models/RetroModelPack/Tabel/Tabel.fbx::StandardMaterial3D_lv4op):<StandardMaterial3D#-9223372001723283984> tex=<Object#null> xform=[X: (1.0, 0.0, 0.0), Y: (0.0, 1.0, 0.0), Z: (0.0, -0.0, 1.0), O: (3.0, 0.0, 0.0)]
+  mesh Plane surf=1 mat=Tabel (res://models/RetroModelPack/Tabel/Tabel.fbx::StandardMaterial3D_syb36):<StandardMaterial3D#-9223372001672952331> tex=<Object#null> xform=[X: (1.0, 0.0, 0.0), Y: (0.0, 1.0, 0.0), Z: (0.0, -0.0, 1.0), O: (3.0, 0.0, 0.0)]

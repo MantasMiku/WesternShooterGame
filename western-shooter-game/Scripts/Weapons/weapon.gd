@@ -45,6 +45,15 @@ signal status_changed   ## Emitted when something shown on the HUD changes (ammo
 ## (Layer 3 holds head hitboxes; hitscan_weapon.gd checks those with a separate ray.)
 @export_flags_3d_physics var hit_mask := 0b11
 
+@export_group("Sounds")
+## Played on every shot / swing / throw. Drop an audio file (.wav/.ogg/.mp3) here in the Inspector.
+@export var fire_sound: AudioStream
+## Played when a reload starts - and again for every round on one-at-a-time guns.
+@export var reload_sound: AudioStream
+@export_range(-24.0, 12.0) var sound_volume_db := 0.0
+## Each play gets a slightly random pitch (+/- this), so repeated shots don't sound robotic.
+@export var sound_pitch_variation := 0.06
+
 var player: CharacterBody3D            ## The player holding this weapon. Set by WeaponManager.
 var manager: Node                      ## The WeaponManager this weapon belongs to.
 ## Seconds left until the weapon may attack again. Counts down in tick().
@@ -194,6 +203,34 @@ func _trace(from: Vector3, to: Vector3, mask: int = hit_mask) -> Dictionary:
 ## Starts a fresh viewmodel animation: stops the old one, snaps back to the rest pose,
 ## and returns a new Tween for the caller to fill. Steps added with tween_property() play
 ## one after another (a sequence), each over the given number of seconds.
+## Plays `stream` once (every peer calls this from the weapon manager's visual RPC).
+## Your own weapon plays "in your head" (no 3D falloff); other players' weapons play in 3D at
+## their position, so you can hear where shots come from. Each sound is a temporary player
+## node that deletes itself when finished.
+func play_sound(stream: AudioStream) -> void:
+	if stream == null or player == null or !player.is_inside_tree(): return
+	var pitch := 1.0 + randf_range(-sound_pitch_variation, sound_pitch_variation)
+	if player.is_multiplayer_authority() and !player.is_bot:
+		var a := AudioStreamPlayer.new()
+		a.stream = stream
+		a.volume_db = sound_volume_db
+		a.pitch_scale = pitch
+		add_child(a)
+		a.finished.connect(a.queue_free)
+		a.play()
+	else:
+		var a3 := AudioStreamPlayer3D.new()
+		a3.stream = stream
+		a3.volume_db = sound_volume_db
+		a3.pitch_scale = pitch
+		a3.unit_size = 10.0      # full volume up to ~10 m...
+		a3.max_distance = 90.0   # ...silent beyond 90 m
+		player.add_child(a3)
+		a3.position = Vector3(0, 1.5, 0)
+		a3.finished.connect(a3.queue_free)
+		a3.play()
+
+
 func _new_tween() -> Tween:
 	_reset_viewmodel()
 	_tween = create_tween()

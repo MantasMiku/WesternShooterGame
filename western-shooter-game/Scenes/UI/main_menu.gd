@@ -80,6 +80,8 @@ const CLASSES := [
 @onready var upnp_toggle: Button = %UpnpToggle
 ## Status / error line at the bottom.
 @onready var status_label: Label = %StatusLabel
+## Fullscreen on/off button in the footer (made in code, see _add_fullscreen_button()).
+var _fullscreen_button: Button
 ## The server browser panel (server_browser.gd).
 @onready var browser = %ServerBrowser
 ## Full-screen "Looking for a server..." overlay shown during Quick Play.
@@ -130,6 +132,7 @@ func _ready() -> void:
 	# clampi keeps a weird saved value inside the drop-down's range.
 	%BotsSelect.select(clampi(int(settings.get_value("bots")), 0, %BotsSelect.item_count - 1))
 	%BotsSelect.item_selected.connect(func(i): settings.set_value("bots", i))
+	_add_fullscreen_button()
 
 	# The service is a plain Node made from a script, added as our child so it runs
 	# (_process, HTTP requests) and is freed together with the menu.
@@ -367,8 +370,32 @@ func _cancel_quick_play() -> void:
 	quick_overlay.hide()
 
 
+## Footer button: "Fullscreen: On/Off". Same setting as F11 and the Esc menu's Options.
+func _add_fullscreen_button() -> void:
+	var settings = preload("res://Scripts/Global/game_settings.gd")
+	_fullscreen_button = Button.new()
+	_fullscreen_button.toggle_mode = true
+	_fullscreen_button.focus_mode = Control.FOCUS_NONE
+	_fullscreen_button.add_theme_font_size_override("font_size", 15)
+	_fullscreen_button.tooltip_text = "Shortcut: F11 or Alt+Enter (works in a match too)"
+	_fullscreen_button.set_pressed_no_signal(settings.is_fullscreen())
+	_fullscreen_button.toggled.connect(func(on): settings.set_fullscreen(on); _update_fullscreen_button())
+	var footer := %NameEdit.get_parent()
+	footer.add_child(_fullscreen_button)
+	footer.move_child(_fullscreen_button, %NameEdit.get_index() + 1)   # right after the name box
+	_update_fullscreen_button()
+
+
+func _update_fullscreen_button() -> void:
+	_fullscreen_button.text = "Fullscreen: %s" % ("On" if _fullscreen_button.button_pressed else "Off")
+
+
 ## While Quick Play is searching: update the m:ss timer and retry when the countdown ends.
+## Also keeps the Fullscreen button in step when F11 is pressed.
 func _process(delta: float) -> void:
+	if _fullscreen_button and _fullscreen_button.button_pressed != preload("res://Scripts/Global/game_settings.gd").is_fullscreen():
+		_fullscreen_button.set_pressed_no_signal(!_fullscreen_button.button_pressed)
+		_update_fullscreen_button()
 	if _quick_mode < 0: return
 	_quick_elapsed += delta
 	var secs := int(_quick_elapsed)
